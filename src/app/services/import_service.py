@@ -1,7 +1,8 @@
-"""图片导入：截图 → 识别 → 人工确认 → 落库。
+"""图片导入：截图 → 识别 → 名称补全 → 人工确认 → 落库。
 
 职责边界：
 - 识别（CPU 密集）放到线程池，避免卡住事件循环；
+- 名称补全并发有上限（``lookup_concurrency``），失败只降级不报错；
 - 规则过滤只给「建议」，最终由用户在确认表格里决定；
 - 落库走一个事务，失败整体回滚，不会留下半截账。
 """
@@ -14,15 +15,19 @@ from collections.abc import Sequence
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from ..config import settings
 from ..exceptions import ServiceUnavailableError, ValidationError
-from ..recognizers import OcrError, OcrResult, get_engine, parse_items
-from ..repositories import GameRepository
+from ..recognizers import PLATFORM_LABELS, OcrError, OcrResult, get_engine, parse_items
+from ..repositories import GameRepository, LookupRepository
 from ..schemas import (
+    CATEGORY_LABELS,
     GameCreate,
     ImportAnalysis,
     ImportConfirmResult,
     RecognizedItem,
+    TitleResolveResponse,
 )
+from .title_resolver import ResolveOutcome, TitleResolver
 
 logger = logging.getLogger(__name__)
 
@@ -55,13 +60,24 @@ def _recognize(image: bytes) -> tuple[OcrResult, list]:
 class ImportService:
     """从截图里批量建资产。"""
 
-    def __init__(self, session: AsyncSession, games: GameRepository) -> None:
+    def __init__(
+        self,
+        session: AsyncSession,
+        games: GameRepository,
+        lookups: LookupRepository | None = None,
+    ) -> None:
         self._session = session
         self._games = games
+        self._lookups = lookups or LookupRepository(session)
 
     # ---------------- 识别 ----------------
-    async def analyze(self, image: bytes) -> ImportAnalysis:
-        """识别截图，返回候选资产（不入库）。"""
+    async def analyze(self, image: bytes, *, online: bool = True) -> ImportAnalysis:
+        """识别截图，返回候选资产（不入库）。
+
+        Args:
+            image: 原始图片字节。
+            online: 是否允许联网补全被截断的游戏名。
+        """
         if not image:
             raise ValidationError("图片内容为空")
 
@@ -71,12 +87,17 @@ class ImportService:
             # 引擎不可用属于环境问题，翻译成 503 让前端给出可操作提示
             raise ServiceUnavailableError(str(exc)) from exc
 
+        outcomes = await self._resolve_all(parsed, online=online)
+
         existing = {_key(game.name) for game in await self._games.list_all()}
         seen: set[str] = set()
         items: list[RecognizedItem] = []
 
-        for item in parsed:
-            key = _key(item.name)
+        for index, item in enumerate(parsed):
+            outcome = outcomes.get(index)
+            name = outcome.name if outcome and outcome.name else item.name
+
+            key = _key(name)
             duplicate = _looks_existing(key, existing) or key in seen
             seen.add(key)
 
@@ -87,15 +108,23 @@ class ImportService:
 
             items.append(
                 RecognizedItem(
-                    name=item.name,
+                    name=name,
+                    name_raw=item.name,
                     platform=item.platform,
+                    platform_label=PLATFORM_LABELS.get(item.platform, ""),
                     category=item.category,  # type: ignore[arg-type]
+                    category_label=CATEGORY_LABELS.get(item.category, ""),
                     cost_price=item.cost_price,
                     keep=keep,
                     reason=reason,
                     confidence=item.confidence,
                     raw_title=item.raw_title,
                     duplicate=duplicate,
+                    truncated=item.truncated,
+                    candidates=outcome.candidates if outcome else [],
+                    source=outcome.source if outcome else "",
+                    source_label=outcome.source_label if outcome else "",
+                    note=outcome.note if outcome else "",
                 )
             )
 
@@ -108,6 +137,73 @@ class ImportService:
             excluded_count=len(items) - kept,
             engine=result.engine,
             warnings=self._warnings(result, items),
+            lookup_online=online and settings.lookup_enabled,
+            lookup_filled=sum(1 for item in items if item.name != item.name_raw),
+            lookup_candidates=sum(len(item.candidates) for item in items),
+        )
+
+    async def _resolve_all(self, parsed: Sequence, *, online: bool) -> dict[int, ResolveOutcome]:
+        """并发补全所有名字，返回 ``{下标: 结果}``。
+
+        任何一条失败都只影响它自己——补全只是锦上添花，
+        不能让「查不到资料」变成「导入失败」。
+        """
+        if not online or not settings.lookup_enabled or not parsed:
+            return {}
+
+        resolver = TitleResolver(self._lookups, timeout=settings.lookup_timeout)
+        semaphore = asyncio.Semaphore(settings.lookup_concurrency)
+
+        async def one(index: int, item) -> tuple[int, ResolveOutcome]:
+            async with semaphore:
+                outcome = await resolver.resolve(item.name, truncated=item.truncated)
+                return index, outcome
+
+        try:
+            results = await asyncio.gather(
+                *(one(i, item) for i, item in enumerate(parsed)),
+                return_exceptions=True,
+            )
+        finally:
+            await resolver.aclose()
+
+        outcomes: dict[int, ResolveOutcome] = {}
+        for index, result in enumerate(results):
+            if isinstance(result, BaseException):
+                logger.info("名称补全跳过（第 %d 条）：%s", index, result)
+                continue
+            item_index, outcome = result
+            outcomes[item_index] = outcome
+
+        if outcomes:
+            # 缓存写入要落盘，否则下次同样的截图还得重新查
+            await self._session.commit()
+        return outcomes
+
+    async def resolve_one(
+        self,
+        name: str,
+        *,
+        platform: str = "",
+        force: bool = True,
+    ) -> TitleResolveResponse:
+        """单条名称补全（前端点「重新查」时用）。"""
+        resolver = TitleResolver(self._lookups, timeout=settings.lookup_timeout)
+        try:
+            outcome = await resolver.resolve(name, force=force)
+        finally:
+            await resolver.aclose()
+
+        if settings.lookup_enabled:
+            await self._session.commit()
+
+        return TitleResolveResponse(
+            name=outcome.name,
+            candidates=outcome.candidates,
+            source=outcome.source,
+            source_label=outcome.source_label,
+            filled=outcome.filled,
+            note=outcome.note,
         )
 
     @staticmethod
@@ -125,6 +221,8 @@ class ImportService:
             warnings.append("识别到的都不是游戏或主机（可能是配件/虚拟商品），如有需要请手动勾选")
         if items and all(item.cost_price == 0 for item in items):
             warnings.append("价格都没识别出来，请在表格里手动补一下")
+        if any(item.truncated for item in items):
+            warnings.append("部分标题被截图截断，名称已尽量补全，导入前请核对一遍")
         return warnings
 
     # ---------------- 落库 ----------------

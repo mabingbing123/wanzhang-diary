@@ -3,10 +3,19 @@
 from .board import BoardData, BoardRow, BoardSummary, QuoteCell
 from .crawl import CrawlResult
 from .game import Category, GameCreate, GameOut, GameUpdate
-from .import_asset import ImportAnalysis, ImportConfirmRequest, ImportConfirmResult, RecognizedItem
+from .import_asset import (
+    CATEGORY_LABELS,
+    ImportAnalysis,
+    ImportConfirmRequest,
+    ImportConfirmResult,
+    RecognizedItem,
+    TitleResolveRequest,
+    TitleResolveResponse,
+)
 from .quote import QuoteCreate, QuoteOut
 
 __all__ = [
+    "CATEGORY_LABELS",
     "BoardData",
     "BoardRow",
     "BoardSummary",
@@ -22,4 +31,6 @@ __all__ = [
     "RecognizedItem",
     "QuoteCreate",
     "QuoteOut",
+    "TitleResolveRequest",
+    "TitleResolveResponse",
 ]

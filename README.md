@@ -4,7 +4,7 @@
 
 一个**跑在自己电脑上**的游戏资产账本：录入卡带 / 主机的买入成本，汇总老猎人、闪金电玩、海螺、闲鱼等各处的回收报价，自动算出**最高回收价、盈亏金额、收益率**，并按价格新鲜度提醒你该刷新了。
 
-买完回来懒得一条条敲？**把订单截图丢进来，本地 OCR 认名字和价格**，勾选确认就入库——不联网、不上传、不调任何云服务。
+买完回来懒得一条条敲？**把订单截图丢进来，本地 OCR 认名字和价格**，勾选确认就入库。图片本身不出本机；只有被截断的**游戏名**会拿去公开资料库查完整写法，这个动作可以一键关掉。
 
 不发布、不上传、不要登录，数据就是你 `data/tracker.db` 一个文件。
 
@@ -60,12 +60,51 @@
 
 点右上角「📷 图片导入」，把**订单截图**丢进去（选文件 / 拖进来 / `Ctrl+V` 粘贴都行），几秒后得到一张可编辑的确认表：
 
-- 认出的游戏名、平台、价格都是**输入框**，认错了直接改
+- 认出的游戏名、平台、类型、价格都是**可编辑的控件**，认错了直接改
+- 名称下方常驻一行小徽标：`NS` `卡带` —— **平台和类型永远写明**，不用点开下拉去猜
 - 不是游戏 / 主机的（虚拟点卡、收纳包、会员卡券）默认**不勾选**，并写明原因
 - 库里已有同名资产会标出来，避免建两条一样的账
 - 勾哪几条就导哪几条，一行「导入 3 项」入库
 
-识别是**本地跑的**（RapidOCR + onnxruntime），图片不出本机，也不需要任何 API Key。
+识别和名称清洗都是**本地跑的**（RapidOCR + onnxruntime），图片不出本机，也不需要任何 API Key。
+
+### 名字太长被截断怎么办
+
+二手平台会把标题砍成 `任天堂Switch游戏卡带NS 塞尔...`，剥完噪声只剩「塞尔」两个字。这里分两步解决：
+
+**第一步，本地规则清洗**（零延迟、零网络）：
+
+1. 摘掉尾部省略号（`...`、`…`，以及 OCR 常把它认成的 `.V`）
+2. 认平台：`NS` / `NS2` / `PS5` / `PS4` / `PSV` / `XBOX` / `PC`，单独成字段
+3. 循环剥掉品牌（任天堂、Nintendo）、品类（游戏卡带、光盘）、成色（二手、全新未拆）、版本（港版、首发）、语言（简体中文）、营销词（包邮）——前缀和后缀都剥
+4. 名字短到只剩两三个字时，查内置的**常见游戏别名表**补成通行译名
+
+**第二步，联网补全**（可关）：拿清洗后的名字去公开资料库查完整写法
+
+| 数据源 | 覆盖 | 说明 |
+|---|---|---|
+| 萌娘百科 `api.php?action=opensearch` | 主机 / ACG 游戏 | 中文名最全，大陆可直连 |
+| Steam `api/storesearch` | PC / 多平台 | 补官方中文名 |
+| VNDB `kana/vn` | 视觉小说 / galgame | 「月姬」这类只有它查得到 |
+
+几条刻意的克制：
+
+- **只发名字，不发图片，不发账号**；一个名字最多 3 个请求、单个 3.5 秒超时、并发上限 3
+- 结果按 30 天写进本地 `title_lookup` 表，同一张图重导不会再查一遍
+- **不硬猜**：查到多个「塞尔达传说 xxx」时不替你挑具体作，只列成候选让你点；查询词本身已是完整条目名（「月姬」）时绝不覆盖
+- 查不到就保持原名，**补全失败绝不会变成导入失败**
+
+实测同一张闲鱼订单截图的效果：
+
+| OCR 原文 | 清洗后 | 类型 | 补全 |
+|---|---|---|---|
+| `任天堂Switch游戏卡带NS塞尔.V` | 塞尔达传说 | NS · 卡带 | 候选：王国之泪 / 旷野之息 / 织梦岛… |
+| `任天堂Switch游戏卡带NS三位..` | **三位一体** | NS · 卡带 | 本地别名表直接补全 |
+| `任天堂Switch游戏卡带NS人类..V` | **人类一败涂地** | NS · 卡带 | 萌娘百科核对一致 |
+| `任天堂Switch游戏卡带NS深夜V` | **深夜廻** | NS · 卡带 | 本地别名表直接补全 |
+| `任天堂Switch游戏NS月姬表线.` | **月姬表线** | NS · 卡带 | 名字够长，不被别名压短 |
+
+> 完全离线运行：关掉弹窗里的「联网补全」勾选框，或设 `GPT_LOOKUP_ENABLED=false`，此时只走本地清洗 + 别名表。
 
 ### 它是怎么把「标题」和「价格」对上的
 
@@ -135,11 +174,11 @@ wanzhang-diary/
 │   ├── db/
 │   │   ├── base.py             # DeclarativeBase
 │   │   └── session.py          # async engine · sessionmaker · init_db
-│   ├── models/                 # Game / Quote（映射既有表，旧库可直接复用）
+│   ├── models/                 # Game / Quote / TitleLookup（旧库可直接复用）
 │   ├── schemas/                # GameCreate/Out、QuoteCreate/Out、BoardData…
-│   ├── repositories/           # GameRepository / QuoteRepository
-│   ├── services/               # AssetService / BoardService / CrawlService / ImportService
-│   ├── recognizers/            # 截图识别：OCR 引擎抽象 + 标题/价格解析
+│   ├── repositories/           # GameRepository / QuoteRepository / LookupRepository
+│   ├── services/               # AssetService / BoardService / CrawlService / ImportService / TitleResolver
+│   ├── recognizers/            # 截图识别：OCR 引擎抽象 + 标题/价格解析 + 名称清洗 + 别名表
 │   ├── collectors/             # BaseCollector / CSV 解析 / Playwright 采集
 │   ├── api/v1/                 # games · quotes · board · crawl · imports · system
 │   ├── web/pages.py            # 看板页面（Jinja2，与 API 共用 service）
@@ -148,7 +187,7 @@ wanzhang-diary/
 ├── tests/
 │   ├── conftest.py             # 临时库 + ASGI 客户端 + service fixtures
 │   ├── test_api/               # 接口层（CRUD / 报价 / 看板 / 图片导入 / 页面）
-│   └── test_services/          # 业务层纯计算 · 截图解析规则
+│   └── test_services/          # 业务层纯计算 · 截图解析 · 名称清洗 · 联网补全
 ├── data/tracker.db             # 数据库（首次运行自动生成，已 gitignore）
 ├── Dockerfile / docker-compose.yml / Makefile
 ├── pyproject.toml              # 依赖 · ruff · pytest 配置
@@ -157,14 +196,15 @@ wanzhang-diary/
 
 ### 数据模型
 
-只有两张表，够用且好扩展：
+三张表，够用且好扩展：
 
 ```sql
-games  (id, name, platform, category, cost_price, purchase_date, note, watch, created_at)
-quotes (id, game_id, merchant, price, source, quote_date, created_at)
+games        (id, name, platform, category, cost_price, purchase_date, note, watch, created_at)
+quotes       (id, game_id, merchant, price, source, quote_date, created_at)
+title_lookup (keyword, best, candidates, source, updated_at)   -- 名称补全缓存
 ```
 
-`quotes` 存**全量历史报价**（按 `(game_id, merchant)` 取最新一条作为当前价），所以日后加价格曲线不用改表结构。所有金额都是 **`int` 分**，避免浮点误差。
+`quotes` 存**全量历史报价**（按 `(game_id, merchant)` 取最新一条作为当前价），所以日后加价格曲线不用改表结构。`title_lookup` 只是一层查询缓存，删掉不影响任何账目。所有金额都是 **`int` 分**，避免浮点误差。
 
 ---
 
@@ -201,7 +241,7 @@ python -m app.main
 ## 开发
 
 ```bash
-pytest                                  # 36 个用例，覆盖接口 + 业务计算 + 截图解析
+pytest                                  # 77 个用例，覆盖接口 + 业务计算 + 截图解析 + 名称清洗/补全
 ruff check . && ruff format --check .
 ruff check --fix . && ruff format .     # 自动修
 ```
@@ -235,7 +275,8 @@ make run        # 启动
 | `POST` | `/api/v1/games/{id}/quotes` | 录入一条回收价 |
 | `POST` | `/api/v1/games/{id}/confirm` | 「价格没变」：刷新时间戳 |
 | `POST` | `/api/v1/crawl` | 手动触发一轮采集 |
-| `POST` | `/api/v1/imports/analyze` | 上传截图，返回识别候选（**不入库**） |
+| `POST` | `/api/v1/imports/analyze` | 上传截图，返回识别候选（**不入库**），`?online=false` 可离线 |
+| `POST` | `/api/v1/imports/resolve` | 补全单个游戏名（返回最佳建议 + 候选） |
 | `POST` | `/api/v1/imports/confirm` | 确认导入识别结果 |
 
 ```bash
@@ -249,6 +290,12 @@ curl -X POST http://127.0.0.1:8000/api/v1/games/1/quotes \
 
 # 截图识别（返回候选，不入库）
 curl -X POST http://127.0.0.1:8000/api/v1/imports/analyze -F "file=@order.jpg"
+
+# 只想补一个名字（比如手动改了名字后重新查）
+curl -X POST http://127.0.0.1:8000/api/v1/imports/resolve \
+  -H "Content-Type: application/json" \
+  -d '{"name":"黑神话","force":true}'
+# → {"name":"黑神话：悟空","candidates":[...],"source":"moegirl","filled":true}
 ```
 
 > 金额单位均为**分**（`32800` = ¥328.00）；`price` 必须大于 0，成本不能为负，日期须为 `YYYY-MM-DD`，否则返回 422。
@@ -329,6 +376,9 @@ SITE_REGISTRY = [
 | `GPT_OCR_MIN_SCORE` | `0.5` | 识别置信度下限 |
 | `GPT_OCR_MAX_SIDE` | `2000` | 识别前缩小到该长边（越大越准越慢） |
 | `GPT_OCR_MAX_UPLOAD_MB` | `12` | 上传图片大小上限 |
+| `GPT_LOOKUP_ENABLED` | `true` | 名称联网补全总开关（`false` = 完全离线，只走本地别名表） |
+| `GPT_LOOKUP_TIMEOUT` | `3.5` | 单个补全数据源超时（秒） |
+| `GPT_LOOKUP_CONCURRENCY` | `3` | 同时补全几条（别把公开资料库打疼） |
 
 ---
 
@@ -364,8 +414,9 @@ docker compose up -d --build
 
 本项目定位为**个人自用工具**：
 
-- 数据全部留在本地，不发布、不上传、不商用、不转售
+- 账目数据全部留在本地，不发布、不上传、不商用、不转售
 - 采集仅限公开可见页面，低频、模拟人工间隔
+- 名称补全只调**公开、免登录、免 Key 的只读接口**（萌娘百科 / Steam / VNDB 的搜索接口），只发游戏名、不发图片、不发账号，单名字最多 3 次请求、有超时和并发上限，结果本地缓存 30 天
 - 不做接口破解、不绕过验证码 / 登录墙、不高频批量抓取
 - 请自行遵守各平台用户协议；因使用方式不当产生的后果由使用者承担
 
@@ -374,9 +425,10 @@ docker compose up -d --build
 ## 路线图
 
 - [x] **分层架构重构**：src layout · Pydantic v2 · SQLAlchemy 2.0 async · DI
-- [x] **测试覆盖**：接口 + 业务计算 + 截图解析 36 个用例
+- [x] **测试覆盖**：接口 + 业务计算 + 截图解析 + 名称清洗/补全 77 个用例
 - [x] **容器化**：Dockerfile / docker-compose / healthcheck
 - [x] **截图导入**：本地 OCR 认游戏名与成本价，人工确认后批量入库
+- [x] **名称规范化 + 联网补全**：识别平台/类型，把被截断的游戏名补成完整译名（可离线）
 - [ ] **价格历史曲线**：`quotes` 已存全量，加个图表页即可
 - [ ] **截图录回收价**：同一套 OCR 复用到「卡商报价页」，一次录多家
 - [ ] **导出 / 备份**：整库导出 CSV / Excel

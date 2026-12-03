@@ -5,6 +5,7 @@
 """
 
 from .game_repository import GameRepository
+from .lookup_repository import LookupRepository, LookupRow
 from .quote_repository import QuoteRepository
 
-__all__ = ["GameRepository", "QuoteRepository"]
+__all__ = ["GameRepository", "LookupRepository", "LookupRow", "QuoteRepository"]

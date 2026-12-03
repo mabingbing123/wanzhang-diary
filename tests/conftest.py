@@ -14,6 +14,8 @@ from pathlib import Path
 _TMP_DIR = Path(tempfile.mkdtemp(prefix="wanzhang-test-"))
 os.environ["GPT_DB_PATH"] = str(_TMP_DIR / "test.db")
 os.environ["GPT_ENABLE_SCHEDULER"] = "false"
+# 测试默认离线：名称补全走本地别名表，不访问任何外部接口
+os.environ["GPT_LOOKUP_ENABLED"] = "false"
 
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

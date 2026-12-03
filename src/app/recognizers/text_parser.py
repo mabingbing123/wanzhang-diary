@@ -23,6 +23,11 @@ import unicodedata
 from dataclasses import dataclass
 
 from .base import OcrLine, OcrResult
+from .title_cleaner import clean, detect_platform
+
+# detect_platform 在这里再导出一次：它原本就长在这个模块里，
+# 老调用方（和测试）从 text_parser 拿，不必因为重构而改 import。
+__all__ = ["ParsedItem", "detect_platform", "extract_prices", "parse_items"]
 
 # ---------------------------------------------------------------- 正则与常量
 
@@ -210,39 +215,7 @@ _GAME_WORDS = (
     "版",
 )
 
-# 标题前的成色 / 营销话术，导入时去掉更干净
-_CONDITION_PREFIXES = (
-    "全新未拆封",
-    "全新未拆",
-    "全新仅拆",
-    "全新",
-    "未拆封",
-    "未拆",
-    "几乎全新",
-    "基本全新",
-    "仅拆封",
-    "已拆封",
-    "二手",
-    "九成新",
-    "八成新",
-    "95新",
-    "98新",
-    "99新",
-    "现货",
-    "包邮",
-    "国行正品",
-    "正品",
-)
-
-# 平台识别：顺序重要，NS2 必须在 NS 之前（统一忽略大小写，OCR 出来大小写很随意）
-_PLATFORM_RULES: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("NS2", re.compile(r"(?:ns\s*2|switch\s*2|switch2|ns2|任天堂\s*switch\s*2)", re.I)),
-    ("PS5", re.compile(r"(?:ps\s*5|ps5|playstation\s*5)", re.I)),
-    ("PS4", re.compile(r"(?:ps\s*4|ps4|playstation\s*4)", re.I)),
-    ("NS", re.compile(r"(?:switch|(?<![a-z0-9])ns(?![a-z0-9])|ns\s*oled|oled\s*(?:版|款))", re.I)),
-    ("XBOX", re.compile(r"(?:xbox|series\s*[xs]\b)", re.I)),
-    ("PC", re.compile(r"(?:(?<![a-z0-9])pc(?![a-z0-9])|steam|epic)", re.I)),
-)
+# 标题前的成色 / 营销话术已经由 title_cleaner 统一剥离，这里不再维护第二份词表。
 
 # 版面阈值
 _MIN_PRICE_X_RATIO = 0.45  # 价格至少要在图片宽度 45% 之后
@@ -278,6 +251,8 @@ class ParsedItem:
     keep: bool
     reason: str | None = None
     confidence: float = 0.0
+    truncated: bool = False
+    """标题是否被 App 用省略号截断——这类名字可能不完整，值得联网补全。"""
 
     @property
     def is_game_or_hardware(self) -> bool:
@@ -484,40 +459,8 @@ def _grow(
 
 # ---------------------------------------------------------------- 第三步：清洗与分类
 
-
-def detect_platform(title: str) -> str:
-    """从标题里识别平台代号，识别不出返回空串。"""
-    low = title.lower()
-    for code, pattern in _PLATFORM_RULES:
-        if pattern.search(low):
-            return code
-    return ""
-
-
-def _strip_platform(name: str, platform: str) -> str:
-    """把平台代号从名称里摘出去（平台已经单独存字段了）。"""
-    if not platform:
-        return name
-    for code, pattern in _PLATFORM_RULES:
-        if code == platform:
-            return pattern.sub(" ", name, count=1)
-    return name
-
-
-def _clean_name(title: str) -> str:
-    """去掉成色前缀、平台代号、首尾标点，保留商品本名。"""
-    name = _normalize(title)
-    name = " ".join(name.split())
-
-    for prefix in _CONDITION_PREFIXES:
-        if name.startswith(prefix):
-            name = name[len(prefix) :].lstrip(_TRIM_CHARS)
-            break
-
-    name = _strip_platform(name, detect_platform(name))
-    name = name.strip(_TRIM_CHARS)
-    name = " ".join(name.split())
-    return name[:120]
+# 名称清洗（剥品牌/品类/平台/成色、认平台、标截断）全部委托给 title_cleaner，
+# 这里只负责「这东西是什么品类、该不该进账本」。
 
 
 def classify(title: str, platform: str) -> tuple[str, bool, str | None]:
@@ -541,7 +484,7 @@ def classify(title: str, platform: str) -> tuple[str, bool, str | None]:
     return "cartridge", False, "没看出是游戏还是主机，请手动确认"
 
 
-def _confidence(category: str, platform: str, name: str, keep: bool) -> float:
+def _confidence(category: str, platform: str, name: str, keep: bool, truncated: bool) -> float:
     if not keep:
         return 0.35
     if len(name) < 3:
@@ -550,6 +493,8 @@ def _confidence(category: str, platform: str, name: str, keep: bool) -> float:
     score = (0.92 if platform else 0.62) if category == "cartridge" else 0.85
     if len(name) > 48:  # 标题太长说明可能把多行粘在一起了
         score *= 0.75
+    if truncated:  # 名字被截断 → 信息不全，别给它满分
+        score *= 0.85
     return round(score, 2)
 
 
@@ -571,22 +516,23 @@ def parse_items(result: OcrResult) -> list[ParsedItem]:
         if not raw_title:
             continue
 
-        platform = detect_platform(raw_title)
-        name = _clean_name(raw_title)
+        cleaned = clean(raw_title)
+        name = cleaned.name[:120]
         if not name:
             continue
 
-        category, keep, reason = classify(raw_title, platform)
+        category, keep, reason = classify(raw_title, cleaned.platform)
         items.append(
             ParsedItem(
                 name=name,
                 raw_title=raw_title,
-                platform=platform,
+                platform=cleaned.platform,
                 category=category,
                 cost_price=event.cents,
                 keep=keep,
                 reason=reason,
-                confidence=_confidence(category, platform, name, keep),
+                confidence=_confidence(category, cleaned.platform, name, keep, cleaned.truncated),
+                truncated=cleaned.truncated,
             )
         )
 

@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.3.0"
+    version: str = "0.4.0"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -58,6 +58,13 @@ class Settings(BaseSettings):
     ocr_min_score: float = Field(default=0.5, ge=0.0, le=1.0)
     ocr_max_side: int = Field(default=2000, ge=400, description="识别前把图片长边缩到多少像素")
     ocr_max_upload_mb: int = Field(default=12, ge=1, le=50, description="上传图片大小上限")
+
+    # --- 名称联网补全（把「塞尔...」补成「塞尔达传说 王国之泪」）---
+    lookup_enabled: bool = Field(default=True, description="总开关：关掉后完全离线，只靠本地别名表")
+    lookup_timeout: float = Field(default=3.5, ge=1.0, le=15.0, description="单源超时（秒）")
+    lookup_concurrency: int = Field(
+        default=3, ge=1, le=10, description="同时补全几条，别把公开库打疼"
+    )
 
     # --- 预置回收商（仅作前端下拉默认值，不限制实际录入） ---
     default_merchants: list[str] = Field(

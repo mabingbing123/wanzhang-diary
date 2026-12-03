@@ -8,5 +8,13 @@ from .asset_service import AssetService
 from .board_service import BoardService
 from .crawl_service import CrawlService
 from .import_service import ImportService
+from .title_resolver import ResolveOutcome, TitleResolver
 
-__all__ = ["AssetService", "BoardService", "CrawlService", "ImportService"]
+__all__ = [
+    "AssetService",
+    "BoardService",
+    "CrawlService",
+    "ImportService",
+    "ResolveOutcome",
+    "TitleResolver",
+]

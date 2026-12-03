@@ -12,7 +12,7 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.session import get_sessionmaker
-from .repositories import GameRepository, QuoteRepository
+from .repositories import GameRepository, LookupRepository, QuoteRepository
 from .services import AssetService, BoardService, CrawlService, ImportService
 
 
@@ -42,5 +42,5 @@ def get_crawl_service(session: AsyncSession = Depends(get_session)) -> CrawlServ
 
 
 def get_import_service(session: AsyncSession = Depends(get_session)) -> ImportService:
-    """截图导入服务（识别 + 落库）。"""
-    return ImportService(session, GameRepository(session))
+    """截图导入服务（识别 + 名称补全 + 落库）。"""
+    return ImportService(session, GameRepository(session), LookupRepository(session))

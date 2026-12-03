@@ -91,6 +91,76 @@ async def test_analyze_marks_duplicate(client, fake_ocr: FakeEngine) -> None:
     assert data["kept_count"] == 0
 
 
+async def test_analyze_offline_switch(client, fake_ocr: FakeEngine) -> None:
+    """`online=false` 时服务端完全离线，只靠本地别名表。"""
+    resp = await client.post(
+        "/api/v1/imports/analyze?online=false",
+        files={"file": ("shot.jpg", b"fake-bytes", "image/jpeg")},
+    )
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["lookup_online"] is False
+    assert data["lookup_filled"] == 0
+
+
+async def test_analyze_returns_name_metadata(client, fake_ocr: FakeEngine) -> None:
+    """前端要靠这些字段渲染「平台 · 类型 · 补全状态」。"""
+    resp = await client.post(
+        "/api/v1/imports/analyze",
+        files={"file": ("shot.jpg", b"fake-bytes", "image/jpeg")},
+    )
+    game = resp.json()["items"][0]
+    assert game["name"] == "红色沙漠"
+    assert game["name_raw"] == "红色沙漠"
+    assert game["platform"] == "PS5"
+    assert game["platform_label"] == "PlayStation 5"
+    assert game["category_label"] == "卡带 / 光盘"
+    assert game["truncated"] is False
+    assert game["candidates"] == []
+    assert game["raw_title"]  # 原始标题要留着供人工核对
+
+
+class FakeResolver:
+    """替身：不打网络，固定返回一个「补全成功」的结果。"""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        pass
+
+    async def aclose(self) -> None:
+        pass
+
+    async def resolve(self, name: str, *, truncated: bool = False, force: bool = False):
+        from app.services import ResolveOutcome
+
+        return ResolveOutcome(
+            name="黑神话：悟空",
+            candidates=["黑神话：白骨之后"],
+            source="moegirl",
+            filled=True,
+            note="已按萌娘百科补全",
+        )
+
+
+async def test_resolve_endpoint(client, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(import_service_module, "TitleResolver", FakeResolver)
+
+    resp = await client.post(
+        "/api/v1/imports/resolve",
+        json={"name": "黑神话", "platform": "PS5", "force": True},
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["name"] == "黑神话：悟空"
+    assert body["filled"] is True
+    assert body["source_label"] == "萌娘百科"
+    assert body["candidates"] == ["黑神话：白骨之后"]
+
+
+async def test_resolve_rejects_blank_name(client) -> None:
+    resp = await client.post("/api/v1/imports/resolve", json={"name": "  "})
+    assert resp.status_code == 422
+
+
 async def test_analyze_rejects_non_image(client, fake_ocr: FakeEngine) -> None:
     resp = await client.post(
         "/api/v1/imports/analyze",
