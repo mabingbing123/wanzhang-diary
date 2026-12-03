@@ -4,19 +4,24 @@
 
 - 登录态在不在（需要先跑过 ``采集登录.bat``）；
 - 页面是被登录墙 / 验证码拦了，还是选择器没命中；
-- 命中的卡片文本长什么样（发给我就能对着调规则）。
+- 命中的卡片文本长什么样（发给我就能对着调规则）；
+- 加 ``--net`` 还能看到页面自己发出的接口返回了什么（区分「服务端不给数据」
+  和「我们的选择器没抓到」）。
 
 用法::
 
     ./.venv/Scripts/python.exe scripts/probe_platform.py "塞尔达传说 王国之泪"
     ./.venv/Scripts/python.exe scripts/probe_platform.py "月姬" --headless
+    ./.venv/Scripts/python.exe scripts/probe_platform.py "月姬" --net
 """
 
 from __future__ import annotations
 
 import argparse
 import asyncio
+import re
 import sys
+import urllib.parse
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
@@ -29,11 +34,64 @@ from app.collectors.browser import (  # noqa: E402
     pick_price,
 )
 
+_PRICE_KEY = re.compile(
+    r'"[A-Za-z_]{0,24}[Pp]rice[A-Za-z_]{0,16}"\s*:\s*("[^"]{0,20}"|\d+(?:\.\d+)?)'
+)
+
+
+def _price_hit(body: str) -> str | None:
+    """在接口返回里找第一个价格字段，找到就附带一点上下文。"""
+    m = _PRICE_KEY.search(body)
+    if not m:
+        return None
+    return f"{m.group(0)[:60]}   …{body[max(0, m.start() - 40) : m.start()][-40:]}"
+
+
+async def _net_probe(context, site, keyword: str) -> tuple[int, list[str]]:
+    """只听不看：记录页面自己发出的 JSON 响应，不伪造任何请求。
+
+    这是把「服务端到底给没给数据」和「我们选择器有没有写错」分开的关键一步：
+    接口里明明有价格、DOM 却抓不到 → 改选择器；接口本身就是空 / 被拒 → 改不了，
+    除非去破签名，那事不做。
+    """
+    stats = {"json": 0}
+    hits: list[str] = []
+
+    async def _record(resp) -> None:
+        try:
+            ctype = (resp.headers.get("content-type") or "").lower()
+            if "json" not in ctype:
+                return
+            stats["json"] += 1
+            body = await resp.text()
+        except Exception:  # noqa: BLE001  页面关掉时读 body 会失败，忽略
+            return
+        hit = _price_hit(body)
+        if hit:
+            hits.append(f"    {resp.status} {len(body):>7}B {resp.url[:80]}\n        {hit}")
+
+    page = await context.new_page()
+
+    def _on_response(resp) -> None:
+        asyncio.create_task(_record(resp))
+
+    page.on("response", _on_response)
+    try:
+        url = site.search_url.format(kw=urllib.parse.quote(keyword))
+        await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+        await page.wait_for_timeout(6000)  # 给首屏的异步请求留出回来时间
+    except Exception as exc:  # noqa: BLE001
+        hits.append(f"    打开失败：{exc}")
+    finally:
+        await page.close()
+    return stats["json"], hits
+
 
 async def main() -> int:
     parser = argparse.ArgumentParser(description="四平台查价诊断")
     parser.add_argument("keyword", help="要查的关键词，如「塞尔达传说 王国之泪」")
     parser.add_argument("--headless", action="store_true", help="无头运行（看不到窗口）")
+    parser.add_argument("--net", action="store_true", help="额外记录页面自己发出的接口响应")
     args = parser.parse_args()
 
     from playwright.async_api import async_playwright
@@ -61,12 +119,25 @@ async def main() -> int:
                 texts = await collector._card_texts(context, site, args.keyword)  # noqa: SLF001
                 if site.platform in collector.refused:
                     print("    站点拒绝自动化（返回验证 / 繁忙页）——这家登录也没用，只能手动录")
+                    # 被拒时更要知道是不是「接口自己就没数据」
+                    if args.net:
+                        count, hits = await _net_probe(context, site, args.keyword)
+                        print(
+                            f"    页面自己发了 {count} 条 JSON 响应，其中 {len(hits)} 条带价格字段"
+                        )
+                        for line in hits[:5]:
+                            print(line)
                     continue
                 print(f"    取到卡片文本 {len(texts)} 条")
                 for text in texts[:3]:
                     flat = " ".join(text.split())[:100]
                     print(f"      · {flat}  →  {parse_price_cents(text)}")
                 print(f"    判定报价：{pick_price(texts, args.keyword)}")
+                if args.net:
+                    count, hits = await _net_probe(context, site, args.keyword)
+                    print(f"    页面自己发了 {count} 条 JSON 响应，其中 {len(hits)} 条带价格字段")
+                    for line in hits[:5]:
+                        print(line)
         finally:
             await context.close()
 

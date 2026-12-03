@@ -195,7 +195,7 @@ wanzhang-diary/
 │   └── test_services/          # 业务层纯计算 · 截图解析 · 名称清洗 · 联网补全
 ├── scripts/
 │   ├── browser_login.py        # 登录采集：弹窗口让你扫码，登录态存 data/browser-profile
-│   └── probe_platform.py       # 查价诊断：逐站看登录态 / 取到几条卡片 / 判定成多少价
+│   └── probe_platform.py       # 查价诊断：登录态 / 取到几条卡片 / 判定成多少价 / --net 看接口返回
 ├── 采集登录.bat                 # 双击跑 browser_login.py
 ├── data/tracker.db             # 数据库（首次运行自动生成，已 gitignore）
 ├── Dockerfile / docker-compose.yml / Makefile
@@ -382,6 +382,9 @@ asyncio.run(main())
 > .venv\Scripts\python.exe scripts\probe_platform.py "塞尔达传说 王国之泪"
 > ```
 > 输出里若「取到 0 条」，说明站点改版了选择器，把输出发我，我按真实结构调 `collectors/browser.py` 里的 `SITES`。
+>
+> 加 `--net` 还能看到**页面自己发出的接口响应**（只记录、不伪造请求）：
+> 「接口里有价格、DOM 抓不到」是选择器问题，能修；「接口一条价格都没有」是服务端不给，修不了。
 
 > ⚠️ **各平台实测结论（2026-12）**：
 >
