@@ -37,6 +37,7 @@ _LAST_RUN: float | None = None  # time.monotonic()，只用来算冷却
 _LAST_CHECK_AT: datetime | None = None
 # 上一轮有哪些平台没登录：冷却期里也要能把这句话带出来，不然用户永远看不到提示
 _LAST_NEEDS: list[str] = []
+_LAST_REFUSED: list[str] = []
 
 
 def last_check_text() -> str:
@@ -51,8 +52,13 @@ def _describe(report: RefreshReport) -> str:
     if report.skipped == "busy":
         return "上一轮行情查询还在跑，这次先不重复发起"
     if report.skipped == "cooling":
-        hint = f"；{_LAST_NEEDS[0]} 等还没登录，点「登录采集」补一次" if _LAST_NEEDS else ""
-        return f"刚查过，{report.wait_seconds} 秒后可以再查{hint}"
+        hints: list[str] = []
+        if _LAST_NEEDS:
+            hints.append(f"{_LAST_NEEDS[0]} 等还没登录，点「登录采集」补一次")
+        if _LAST_REFUSED:
+            hints.append(f"{_LAST_REFUSED[0]} 拒绝自动化，只能手动录一次")
+        tail = ("；" + "；".join(hints)) if hints else ""
+        return f"刚查过，{report.wait_seconds} 秒后可以再查{tail}"
     if report.skipped == "disabled":
         return "自动查价已在配置里关闭（GPT_REFRESH_ON_OPEN=false）"
     if not report.has_sources:
@@ -60,11 +66,16 @@ def _describe(report: RefreshReport) -> str:
             "没有可用的查价源：装好 playwright 或把 GPT_BROWSER_COLLECT 打开，"
             "否则价格只能沿用上次录入的那份"
         )
-    if report.needs_login:
-        need = " / ".join(report.needs_login)
-        if report.collected:
-            return f"已更新 {report.collected} 条报价；{need} 未登录，点「登录采集」补一次"
-        return f"{need} 还没登录（或登录过期），点右上角「登录采集」扫一次码就能自动查价"
+    if report.refused or report.needs_login:
+        parts: list[str] = []
+        if report.refused:
+            parts.append(
+                f"{' / '.join(report.refused)} 拒绝自动化访问（登录也没用），只能手动录一次"
+            )
+        if report.needs_login:
+            parts.append(f"{' / '.join(report.needs_login)} 还没登录，点「登录采集」扫一次码")
+        head = f"已更新 {report.collected} 条；" if report.collected else ""
+        return head + "；".join(parts)
     if report.collected:
         return f"本轮取到 {report.collected} 条新报价，已更新看板"
     if report.blocked:
@@ -98,7 +109,7 @@ class RefreshService:
         Returns:
             ``RefreshReport``：跑没跑、为什么没跑、取到多少条。
         """
-        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING, _LAST_NEEDS
+        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING, _LAST_NEEDS, _LAST_REFUSED
 
         if not settings.refresh_on_open and not force:
             disabled = RefreshReport(ran=False, skipped="disabled")
@@ -138,6 +149,7 @@ class RefreshService:
             _LAST_RUN = time.monotonic()
             _LAST_CHECK_AT = datetime.now()
             _LAST_NEEDS = list(result.needs_login)
+            _LAST_REFUSED = list(result.refused)
 
             report = RefreshReport(
                 ran=True,
@@ -147,15 +159,17 @@ class RefreshService:
                 blocked=result.blocked,
                 errors=result.errors,
                 needs_login=result.needs_login,
+                refused=result.refused,
                 seconds=round(elapsed, 2),
                 checked_at=_LAST_CHECK_AT.strftime("%H:%M:%S"),
             )
             report.message = _describe(report)
             logger.info(
-                "行情刷新 collected=%d blocked=%d 待登录=%d 耗时=%.2fs",
+                "行情刷新 collected=%d blocked=%d 待登录=%d 拒绝=%d 耗时=%.2fs",
                 report.collected,
                 report.blocked,
                 len(report.needs_login),
+                len(report.refused),
                 elapsed,
             )
             return report

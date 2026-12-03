@@ -30,6 +30,9 @@ class RefreshReport(BaseModel):
     needs_login: list[str] = Field(
         default_factory=list, description="登录态缺失 / 过期的平台，需点「登录采集」补一次"
     )
+    refused: list[str] = Field(
+        default_factory=list, description="站点主动拒绝自动化的平台，登录也没用，只能手动录价"
+    )
     seconds: float = Field(default=0.0, description="本轮耗时（秒）")
     wait_seconds: int = Field(default=0, description="冷却中还差几秒可以再查")
     checked_at: str = Field(default="", description="本轮检查时间 HH:MM:SS")

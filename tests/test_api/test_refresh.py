@@ -135,6 +135,31 @@ async def test_busy_when_another_round_is_running(client) -> None:
     assert data["skipped"] == "busy"
 
 
+async def test_refused_site_is_reported_as_manual_only(client) -> None:
+    """站点风控拒绝（如拼多多「系统繁忙」）：别让用户以为是没登录。"""
+    await client.post("/api/v1/games", json={"name": "塞尔达", "cost_price": 32800})
+
+    class RefusedCollector(FakeCollector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.refused = {"拼多多"}
+
+        async def collect(self, keyword: str) -> list[CollectedQuote]:
+            self.calls.append(keyword)
+            return []
+
+    async with get_sessionmaker()() as session:
+        service = RefreshService(
+            session, GameRepository(session), QuoteRepository(session), RefusedCollector()
+        )
+        report = await service.refresh(force=True)
+
+    assert report.refused == ["拼多多"]
+    assert report.needs_login == []
+    assert "拼多多" in report.message
+    assert "手动录" in report.message
+
+
 async def test_missing_login_is_surfaced_in_message(client) -> None:
     """采集器没登录态时：不许说「查过了」，要指名道姓让用户去登录。"""
     await client.post("/api/v1/games", json={"name": "塞尔达", "cost_price": 32800})

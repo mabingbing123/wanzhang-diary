@@ -78,6 +78,15 @@ class SiteSpec:
         "手机登录",
         "扫码登录",
     )
+    # 站点主动拒绝自动化（返回繁忙/风控页）。这类不是「没登录」，登了也白搭，
+    # 只能换手动录价，所以要单独报出来，别让用户以为再登一次就能好。
+    refuse_markers: tuple[str, ...] = (
+        "系统繁忙",
+        "请稍后再试",
+        "访问过于频繁",
+        "操作太频繁",
+        "拒绝访问",
+    )
     max_items: int = 6
 
 
@@ -145,6 +154,34 @@ SITES: tuple[SiteSpec, ...] = (
         login_cookies=((".goofish.com", "cookie2"), (".goofish.com", "_tb_token_")),
     ),
 )
+
+
+def has_price_marker(text: str) -> bool:
+    """文本里有没有价格记号（``¥`` / ``￥`` / ``元``）。
+
+    用来把「筛选栏」「导航条」这类不含价格的块剔掉，只留真正的商品卡片。
+    """
+    return bool(_CURRENCY.search(text) or _YUAN.search(text))
+
+
+def cookie_marks_login(cookies: list[dict], site: SiteSpec) -> bool:
+    """从 context 的全量 cookie 里判断某站是否已登录。
+
+    **必须用全量 cookie + 后缀匹配**，不能 ``context.cookies(url)`` 按父域名查：
+    拼多多的 ``PDDAccessToken`` 是 host-only cookie，只挂在 ``mobile.yangkeduo.com``
+    上，拿 ``https://yangkeduo.com/`` 去查会一条都查不到，于是把已登录误判成未登录。
+    """
+    if not site.login_cookies:
+        return True
+    for cookie in cookies:
+        if not cookie.get("value"):
+            continue
+        host = (cookie.get("domain") or "").lstrip(".")
+        for domain, name in site.login_cookies:
+            bare = domain.lstrip(".")
+            if cookie.get("name") == name and (host == bare or host.endswith(f".{bare}")):
+                return True
+    return False
 
 
 def playwright_available() -> bool:
@@ -286,6 +323,8 @@ class BrowserCollector(BaseCollector):
         self.sites = sites if sites is not None else SITES
         # 本轮没登录 / 掉登录的站点，回报给上层提示「去登录一次」
         self.needs_login: set[str] = set()
+        # 站点主动拒绝自动化（风控页），只能手动录
+        self.refused: set[str] = set()
         self.logged: set[str] = set()
         self._pw = None
         self._context = None
@@ -344,22 +383,17 @@ class BrowserCollector(BaseCollector):
         """看 cookie 里有没有该站的关键登录位。"""
         if not site.login_cookies:
             return True
-        for domain, name in site.login_cookies:
-            try:
-                cookies = await context.cookies(f"https://{domain.lstrip('.')}/")
-            except Exception:  # noqa: BLE001  取 cookie 失败就当没登录
-                continue
-            if any(c.get("name") == name and c.get("value") for c in cookies):
-                return True
-        return False
+        return cookie_marks_login(await context.cookies(), site)
 
     # --- 采集 -------------------------------------------------------------
 
     async def collect(self, keyword: str) -> list[CollectedQuote]:
         context = await self._ensure_context()
+        # 全量 cookie 只取一次，七个资产 × 四个站不用反复走浏览器 IPC
+        cookies = await context.cookies()
 
         # 一个站都没登录时不必逐站打开页面（只会被弹到登录页），直接如实回报
-        if not await self._any_logged_in(context):
+        if not self._any_logged_in(cookies):
             for site in self.sites:
                 self.needs_login.add(site.platform)
             return []
@@ -367,7 +401,10 @@ class BrowserCollector(BaseCollector):
         results: list[CollectedQuote] = []
 
         for site in self.sites:
-            if not await self._is_logged_in(context, site):
+            # 已经被风控挡过的站在这一轮里不再试，省下每件资产一次的等待
+            if site.platform in self.refused:
+                continue
+            if not cookie_marks_login(cookies, site):
                 self.needs_login.add(site.platform)
                 continue
             self.logged.add(site.platform)
@@ -386,12 +423,11 @@ class BrowserCollector(BaseCollector):
 
         return results
 
-    async def _any_logged_in(self, context) -> bool:
+    def _any_logged_in(self, cookies: list[dict]) -> bool:
         """第一轮落盘前先看一眼：一个站都没登录就整轮短路。"""
-        if self._login_probed:
-            return self._any_logged
-        self._any_logged = any([await self._is_logged_in(context, s) for s in self.sites])
-        self._login_probed = True
+        if not self._login_probed:
+            self._any_logged = any(cookie_marks_login(cookies, s) for s in self.sites)
+            self._login_probed = True
         return self._any_logged
 
     async def _card_texts(self, context, site: SiteSpec, keyword: str) -> list[str]:
@@ -408,6 +444,10 @@ class BrowserCollector(BaseCollector):
             await page.wait_for_timeout(1500)
 
             body = (await page.inner_text("body"))[:4000]
+            if any(marker in body for marker in site.refuse_markers):
+                # 站点主动拒绝（风控页）：登录也救不了，只能手动录
+                self.refused.add(site.platform)
+                return []
             if any(marker in body for marker in site.block_markers):
                 self.needs_login.add(site.platform)
                 return []
@@ -427,7 +467,11 @@ class BrowserCollector(BaseCollector):
             await page.close()
 
     async def _by_selectors(self, page, site: SiteSpec) -> list[str]:
-        """按站点已知的卡片选择器取文本；一个都取不到返回空列表。"""
+        """按站点已知的卡片选择器取文本；一个带价的都没取到就返回空列表。
+
+        必须过滤「带价格记号」：闲鱼未加载完时 ``div[class*="item"]`` 会匹配到
+        筛选栏（「综合 最近活跃 距离最近」），那玩意被当成卡片会污染整轮判定。
+        """
         for selector in site.card_selectors:
             try:
                 cards = await page.query_selector_all(selector)
@@ -441,7 +485,7 @@ class BrowserCollector(BaseCollector):
                     text = (await card.inner_text()).strip()
                 except Exception:  # noqa: BLE001
                     continue
-                if text:
+                if text and has_price_marker(text):
                     texts.append(text)
             if texts:
                 return texts

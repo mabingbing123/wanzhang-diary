@@ -15,3 +15,6 @@ class CrawlResult(BaseModel):
     needs_login: list[str] = Field(
         default_factory=list, description="需要重新登录的平台（浏览器采集器专用）"
     )
+    refused: list[str] = Field(
+        default_factory=list, description="站点主动拒绝自动化的平台（只能手动录价）"
+    )

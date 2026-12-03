@@ -59,6 +59,9 @@ async def main() -> int:
                     print("    跳过了——先在「采集登录」窗口里把它登好")
                     continue
                 texts = await collector._card_texts(context, site, args.keyword)  # noqa: SLF001
+                if site.platform in collector.refused:
+                    print("    站点拒绝自动化（返回验证 / 繁忙页）——这家登录也没用，只能手动录")
+                    continue
                 print(f"    取到卡片文本 {len(texts)} 条")
                 for text in texts[:3]:
                     flat = " ".join(text.split())[:100]

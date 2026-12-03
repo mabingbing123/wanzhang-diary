@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from app.collectors.browser import PROFILE_DIR, SITES  # noqa: E402
+from app.collectors.browser import PROFILE_DIR, SITES, cookie_marks_login  # noqa: E402
 
 LOGIN_URLS: dict[str, str] = {
     "淘宝": "https://login.taobao.com/",
@@ -33,20 +33,13 @@ LOGIN_URLS: dict[str, str] = {
 
 
 async def _check(context) -> dict[str, bool]:
-    """逐站检查关键登录 cookie 是否还在。"""
-    status: dict[str, bool] = {}
-    for site in SITES:
-        ok = False
-        for domain, name in site.login_cookies:
-            try:
-                cookies = await context.cookies(f"https://{domain.lstrip('.')}/")
-            except Exception:  # noqa: BLE001
-                continue
-            if any(c.get("name") == name and c.get("value") for c in cookies):
-                ok = True
-                break
-        status[site.platform] = ok
-    return status
+    """逐站检查关键登录 cookie 是否还在。
+
+    用全量 cookie + 域名后缀匹配：拼多多的 PDDAccessToken 是 host-only，
+    只挂在 mobile.yangkeduo.com 上，按父域名查会误判成未登录。
+    """
+    cookies = await context.cookies()
+    return {site.platform: cookie_marks_login(cookies, site) for site in SITES}
 
 
 async def main() -> int:
