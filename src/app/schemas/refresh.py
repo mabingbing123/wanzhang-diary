@@ -1,0 +1,33 @@
+"""打开页面时那一轮「查价」的结果回报。
+
+前端每次打开页面都会调一次 ``POST /api/v1/board/refresh``，
+无论查到没查到，都要能明确告诉用户「这轮到底跑了没有、为什么没跑、查到几条」。
+"""
+
+from __future__ import annotations
+
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+SkipReason = Literal["busy", "cooling", "disabled"]
+"""busy=上一轮还没跑完；cooling=冷却中；disabled=配置里关掉了自动查价。"""
+
+
+class RefreshReport(BaseModel):
+    """一轮查价的执行报告。"""
+
+    ran: bool = Field(description="这一轮有没有真的去查")
+    skipped: SkipReason | None = Field(default=None, description="没跑的原因")
+    has_sources: bool = Field(
+        default=False,
+        description="是否配置了可用的查价源；False 时只能沿用上次录入的价格",
+    )
+    games: int = Field(default=0, description="参与的资产数（watch=1 且有报价需求的）")
+    collected: int = Field(default=0, description="本轮取到并入库的报价条数")
+    blocked: int = Field(default=0, description="被验证码 / 登录墙拦下的站点数")
+    errors: list[str] = Field(default_factory=list, description="错误明细（最多 20 条）")
+    seconds: float = Field(default=0.0, description="本轮耗时（秒）")
+    wait_seconds: int = Field(default=0, description="冷却中还差几秒可以再查")
+    checked_at: str = Field(default="", description="本轮检查时间 HH:MM:SS")
+    message: str = Field(default="", description="给用户看的一句话结论")

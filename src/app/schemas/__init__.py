@@ -13,6 +13,7 @@ from .import_asset import (
     TitleResolveResponse,
 )
 from .quote import QuoteCreate, QuoteOut
+from .refresh import RefreshReport
 
 __all__ = [
     "CATEGORY_LABELS",
@@ -31,6 +32,7 @@ __all__ = [
     "RecognizedItem",
     "QuoteCreate",
     "QuoteOut",
+    "RefreshReport",
     "TitleResolveRequest",
     "TitleResolveResponse",
 ]

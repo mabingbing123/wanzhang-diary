@@ -36,5 +36,7 @@ async def index(request: Request, service: BoardServiceDep) -> HTMLResponse:
             "board": board,
             "merchants": settings.default_merchants,
             "app_name": settings.app_name,
+            # 打开页面是否自动查一轮行情（前端那支 JS 用）
+            "auto_refresh": settings.refresh_on_open,
         },
     )

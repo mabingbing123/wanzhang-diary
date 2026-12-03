@@ -8,6 +8,7 @@ from .asset_service import AssetService
 from .board_service import BoardService
 from .crawl_service import CrawlService
 from .import_service import ImportService
+from .refresh_service import RefreshService, last_check_text
 from .title_resolver import ResolveOutcome, TitleResolver
 
 __all__ = [
@@ -15,6 +16,8 @@ __all__ = [
     "BoardService",
     "CrawlService",
     "ImportService",
+    "RefreshService",
     "ResolveOutcome",
     "TitleResolver",
+    "last_check_text",
 ]

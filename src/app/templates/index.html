@@ -122,6 +122,22 @@
     box-shadow:3px 3px 0 var(--ink)}
   .tipbar b{color:#a8641a}
 
+  /* 打开页面自动查一轮行情的状态条 */
+  .quote-bar{display:flex;align-items:center;gap:9px;margin:-6px 0 14px;padding:8px 13px;
+    border:2px solid #d9cbf0;border-radius:11px;background:#fbf9ff;
+    font-size:11.5px;font-weight:700;color:#6d5d8c;line-height:1.5}
+  .quote-bar .live{width:8px;height:8px;border-radius:50%;background:#c3b2df;flex:none}
+  .quote-bar.busy .live{background:var(--pink);animation:beat 1.2s infinite}
+  .quote-bar.ok .live{background:var(--fresh)}
+  .quote-bar.warn .live{background:#e8a13a}
+  .quote-bar.err .live{background:var(--up)}
+  .quote-bar .t{flex:1;min-width:0}
+  .quote-bar .ts{font-family:var(--mono);font-size:10.5px;font-weight:600;color:#a794c6;
+    white-space:nowrap;flex:none}
+  @keyframes beat{0%{box-shadow:0 0 0 0 rgba(255,46,147,.55)}
+    70%{box-shadow:0 0 0 7px rgba(255,46,147,0)}
+    100%{box-shadow:0 0 0 0 rgba(255,46,147,0)}}
+
   .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--dim)}
 
   /* ---------- 表格 ---------- */
@@ -159,6 +175,12 @@
   .badge-best{display:inline-block;margin-left:5px;font-size:9.5px;font-weight:800;
     padding:1px 5px;border-radius:5px;border:1.5px solid var(--ink);
     background:var(--lime);color:var(--ink);line-height:1.5;vertical-align:1.5px}
+  /* 最低价那格：盈亏按它算，给个冷色徽标跟「最优」区分开 */
+  .badge-low{display:inline-block;margin-left:5px;font-size:9px;font-weight:800;
+    padding:1px 5px;border-radius:5px;border:1.5px solid var(--ink);
+    background:#cdf3ff;color:var(--ink);line-height:1.5;vertical-align:1.5px}
+  .low-val{font-family:var(--mono);font-weight:800;color:#1f6d8c;
+    font-variant-numeric:tabular-nums}
   .ops{white-space:nowrap}
   .ops button{margin-right:4px}
   .ops button:last-child{margin-right:0}
@@ -303,9 +325,15 @@
     <div class="toolbar">
       <button class="primary" onclick="openAdd()">＋ 添加资产</button>
       <button onclick="openImport()">📷 图片导入</button>
-      <button onclick="doCrawl()">立即采集</button>
+      <button onclick="doRefresh(true, this)">立即查价</button>
     </div>
   </header>
+
+  <div class="quote-bar" id="quote_bar">
+    <span class="live"></span>
+    <span class="t" id="quote_bar_text">正在获取淘宝 / 京东 / 拼多多 / 闲鱼 行情…</span>
+    <span class="ts" id="quote_bar_time">{{ '上次 ' + board.last_check if board.last_check else '' }}</span>
+  </div>
 
   <div class="cards">
     <div class="card c1">
@@ -320,14 +348,14 @@
     </div>
     <div class="card c2">
       <div class="card-top">
-        <span class="label">均价总值</span>
+        <span class="label">最低价总值</span>
         <span class="icb">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
-               stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5.5-5.5 3.5 3.5L21 6"/><path d="M15.5 6H21v5.5"/></svg>
+               stroke-linecap="round" stroke-linejoin="round"><path d="M3 7l5.5 5.5 3.5-3.5L21 18"/><path d="M15.5 18H21v-5.5"/></svg>
         </span>
       </div>
-      <div class="val">{{ money(board.summary.total_value) }}</div>
-      <div class="sub">{{ board.summary.priced_count }}/{{ board.summary.count }} 件有报价</div>
+      <div class="val">{{ money(board.summary.total_low) }}</div>
+      <div class="sub">均价 {{ money(board.summary.total_avg) }} ／ {{ board.summary.priced_count }}/{{ board.summary.count }} 件有报价</div>
     </div>
     <div class="card c3">
       <div class="card-top">
@@ -369,7 +397,8 @@
         <th>成本</th>
         {% for m in board.merchants %}<th>{{ m }}</th>{% endfor %}
         <th>均价</th>
-        <th>盈亏</th>
+        <th title="四平台里最低的那个价，盈亏按它算">最低</th>
+        <th title="按最低价算：最低价 − 成本">盈亏</th>
         <th>收益率</th>
         <th>操作</th>
       </tr>
@@ -398,6 +427,12 @@
           {% else %}<span class="dash">—</span>{% endif %}
         </td>
         <td class="cell-q">
+          {% if r.low_price is not none %}
+            <span class="low-val">{{ money(r.low_price) }}</span>
+            {% if r.low_merchant %}<span class="badge-low">{{ r.low_merchant }}</span>{% endif %}
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td class="cell-q">
           {% if r.profit is not none %}
             <span class="n {{ 'up' if r.profit>0 else ('down' if r.profit<0 else 'flat') }}">
               {{ '+' if r.profit>0 else '' }}{{ money(r.profit) }}
@@ -419,7 +454,7 @@
       </tr>
       {% endfor %}
     {% else %}
-      <tr><td colspan="{{ 7 + board.merchants|length }}" class="empty">
+      <tr><td colspan="{{ 9 + board.merchants|length }}" class="empty">
         <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
           <rect x="4" y="2" width="8" height="12" fill="#ffd3e8"/>
           <rect x="5" y="3" width="6" height="4" fill="#ffffff"/>
@@ -587,20 +622,49 @@ async function delGame(id, name){
   if(r.ok){ location.reload(); } else { alert('删除失败'); }
 }
 
-async function doCrawl(){
-  const btn = event.target; btn.disabled = true; btn.textContent = '采集中…';
-  try{
-    const r = await fetch('/api/v1/crawl',{method:'POST'});
-    const d = await r.json();
-    let msg = `采集完成：${d.games} 个资产，新增 ${d.collected} 条报价`;
-    if(d.blocked) msg += `，\n${d.blocked} 个被验证码/登录墙拦截（请手动录入）`;
-    if(d.errors && d.errors.length) msg += `\n\n详细信息：\n` + d.errors.join('\n');
-    if(!d.collected && !d.blocked) msg += `\n\n提示：当前未配置任何公开页面采集站点，请在 collectors/public_page.py 的 SITE_REGISTRY 中配置。`;
-    alert(msg);
-    location.reload();
-  }catch(e){ alert('采集失败：'+e); }
-  finally{ btn.disabled=false; btn.textContent='立即采集'; }
+/* ================= 行情查询（每次打开页面自动跑一轮） ================= */
+const quoteBar = document.getElementById('quote_bar');
+const quoteBarText = document.getElementById('quote_bar_text');
+const quoteBarTime = document.getElementById('quote_bar_time');
+const AUTO_KEY = 'wzQuoteAutoAt';
+
+function quoteBarSet(state, text, time){
+  quoteBar.className = 'quote-bar' + (state ? ' ' + state : '');
+  quoteBarText.textContent = text;
+  if(time !== undefined) quoteBarTime.textContent = time ? ('上次 ' + time) : '';
 }
+
+async function doRefresh(force, btn){
+  if(btn){ btn.disabled = true; btn.textContent = '查询中…'; }
+  quoteBarSet('busy', '正在获取淘宝 / 京东 / 拼多多 / 闲鱼 行情…');
+  try{
+    const r = await fetch('/api/v1/board/refresh' + (force ? '?force=true' : ''), {method:'POST'});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    // 有新报价就整页重渲染，表格里的数字才是刚取到的
+    if(d.collected > 0){
+      sessionStorage.setItem(AUTO_KEY, String(Date.now()));
+      location.reload();
+      return;
+    }
+    quoteBarSet(d.has_sources ? 'ok' : 'warn', d.message, d.checked_at);
+  }catch(e){
+    quoteBarSet('err', '行情查询失败：' + e.message);
+  }finally{
+    if(btn){ btn.disabled = false; btn.textContent = '立即查价'; }
+  }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+  if(!{{ auto_refresh|tojson }}){
+    quoteBarSet('', '自动查价已关闭：打开页面不会再查，点「立即查价」可手动跑一轮');
+    return;
+  }
+  // 刚因为查到新价 reload 过就别再打一轮，避免自我循环
+  if(Date.now() - Number(sessionStorage.getItem(AUTO_KEY) || 0) < 15000) return;
+  sessionStorage.setItem(AUTO_KEY, String(Date.now()));
+  doRefresh(false);
+});
 
 /* ================= 图片导入 ================= */
 const dlgImport = document.getElementById('dlgImport');

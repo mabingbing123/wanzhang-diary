@@ -1,0 +1,150 @@
+"""「打开页面就查一轮行情」的执行器。
+
+用户每次打开看板，前端都会打一次 ``POST /api/v1/board/refresh``；
+这里负责决定「这一轮到底要不要真的去查」：
+
+- 已经在查 → 直接回 ``busy``，不叠加请求；
+- 距离上一轮不到冷却时间 → 回 ``cooling`` 并告诉还差几秒（F5 连点不会把站点打疼）；
+- 否则跑一轮采集，把结果落库并回报条数。
+
+采集源是可插拔的（见 ``collectors/``）。默认的 ``PublicPageCollector`` 里
+``SITE_REGISTRY`` 为空——淘宝 / 京东 / 拼多多 / 闲鱼 都要求登录或过验证码，
+程序不会去绕，所以未配置源时这一轮会明确回报 ``has_sources=False``，
+让界面老实显示「价格来自上次录入」而不是假装查过了。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from datetime import datetime
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..collectors import BaseCollector, PublicPageCollector
+from ..config import settings
+from ..repositories import GameRepository, QuoteRepository
+from ..schemas import RefreshReport
+from .crawl_service import CrawlService
+
+logger = logging.getLogger(__name__)
+
+# 进程内共享状态：单进程部署，模块级变量就够，不必上数据库。
+# 用布尔标记而不是 asyncio.Lock：检查与置位之间没有 await，单线程下天然原子；
+# 而模块级 Lock 会绑定到第一个事件循环，测试里换循环就炸。
+_RUNNING = False
+_LAST_RUN: float | None = None  # time.monotonic()，只用来算冷却
+_LAST_CHECK_AT: datetime | None = None
+
+
+def last_check_text() -> str:
+    """最近一次查价时间（HH:MM:SS）；今天没查过返回空串。"""
+    if _LAST_CHECK_AT is None or _LAST_CHECK_AT.date() != datetime.now().date():
+        return ""
+    return _LAST_CHECK_AT.strftime("%H:%M:%S")
+
+
+def _describe(report: RefreshReport) -> str:
+    """把报告翻成一句人话，直接显示在页面顶部。"""
+    if report.skipped == "busy":
+        return "上一轮行情查询还在跑，这次先不重复发起"
+    if report.skipped == "cooling":
+        return f"刚查过，{report.wait_seconds} 秒后可以再查"
+    if report.skipped == "disabled":
+        return "自动查价已在配置里关闭（GPT_REFRESH_ON_OPEN=false）"
+    if not report.has_sources:
+        return (
+            "未配置自动查价源：淘宝 / 京东 / 拼多多 / 闲鱼 都需要登录或过验证码，"
+            "程序不会去绕，所以价格仍是你上次录入的那份"
+        )
+    if report.collected:
+        return f"本轮取到 {report.collected} 条新报价，已更新看板"
+    if report.blocked:
+        return f"{report.blocked} 个站点被验证码 / 登录墙拦下，本轮没取到价"
+    return "本轮没有取到新报价，沿用上次记录"
+
+
+class RefreshService:
+    """一轮行情刷新的编排。"""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        games: GameRepository,
+        quotes: QuoteRepository,
+        collector: BaseCollector | None = None,
+    ) -> None:
+        self._session = session
+        self._games = games
+        self._quotes = quotes
+        self._collector = collector or PublicPageCollector()
+
+    async def refresh(self, *, force: bool = False) -> RefreshReport:
+        """按需跑一轮。
+
+        Args:
+            force: 忽略冷却（用户手动点「立即查价」时为 True）。
+
+        Returns:
+            ``RefreshReport``：跑没跑、为什么没跑、取到多少条。
+        """
+        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING
+
+        if not settings.refresh_on_open and not force:
+            disabled = RefreshReport(ran=False, skipped="disabled")
+            disabled.message = _describe(disabled)
+            return disabled
+
+        if _RUNNING:
+            busy = RefreshReport(ran=False, skipped="busy")
+            busy.message = _describe(busy)
+            return busy
+
+        cooldown = settings.refresh_cooldown_sec
+        if not force and _LAST_RUN is not None and cooldown > 0:
+            elapsed = time.monotonic() - _LAST_RUN
+            if elapsed < cooldown:
+                wait = int(cooldown - elapsed) + 1
+                cooling = RefreshReport(
+                    ran=False,
+                    skipped="cooling",
+                    wait_seconds=wait,
+                    checked_at=last_check_text(),
+                )
+                cooling.message = _describe(cooling)
+                return cooling
+
+        _RUNNING = True
+        try:
+            sites = getattr(self._collector, "sites", None)
+            # 没有 sites 属性的自定义采集器视为「已配置」，跑了才知道结果
+            has_sources = True if sites is None else bool(sites)
+
+            crawl = CrawlService(self._session, self._games, self._quotes, self._collector)
+            started = time.perf_counter()
+            result = await crawl.crawl_watchlist()
+            elapsed = time.perf_counter() - started
+
+            _LAST_RUN = time.monotonic()
+            _LAST_CHECK_AT = datetime.now()
+
+            report = RefreshReport(
+                ran=True,
+                has_sources=has_sources,
+                games=result.games,
+                collected=result.collected,
+                blocked=result.blocked,
+                errors=result.errors,
+                seconds=round(elapsed, 2),
+                checked_at=_LAST_CHECK_AT.strftime("%H:%M:%S"),
+            )
+            report.message = _describe(report)
+            logger.info(
+                "行情刷新 collected=%d blocked=%d 耗时=%.2fs",
+                report.collected,
+                report.blocked,
+                elapsed,
+            )
+            return report
+        finally:
+            _RUNNING = False

@@ -1,9 +1,14 @@
-"""看板组装：把资产 + 最新报价算成「成本 / 各平台均价 / 均价 / 盈亏 / 时效」。
+"""看板组装：把资产 + 最新报价算成「成本 / 各平台均价 / 均价 / 最低价 / 盈亏 / 时效」。
 
 这里刻意只认「电商平台」维度（淘宝 / 京东 / 拼多多 / 闲鱼），不认回收商：
 平台价是行情，回收商报价是另一套口径，混在一张表里容易误判。
 
 同一平台可能录了多家店的价（"淘宝-A店"、"淘宝-B店"），所以每格取的是**均价**。
+
+两套价格口径：
+- 均价（``avg_price``）：各平台均价的平均，看行情整体水平；
+- 最低价（``low_price``）：各平台里最低的那个，**盈亏以它为准**——
+  按最低能成的价算，才不会高估自己手里这批货值多少。
 """
 
 from __future__ import annotations
@@ -14,6 +19,7 @@ from ..config import settings
 from ..repositories import GameRepository, QuoteRepository
 from ..schemas import BoardData, BoardRow, BoardSummary, QuoteCell
 from ..utils import days_since, freshness_of
+from .refresh_service import last_check_text
 
 
 def _platform_of(merchant: str, platforms: Sequence[str]) -> str | None:
@@ -59,7 +65,8 @@ class BoardService:
 
         rows: list[BoardRow] = []
         total_cost = 0
-        total_value = 0
+        total_avg = 0
+        total_low = 0
         priced_cost = 0
         priced_count = 0
 
@@ -88,27 +95,38 @@ class BoardService:
                     freshness=freshness_of(days),
                 )
 
-            # 有报价的平台取平均 = 这件东西现在大概值多少
             avg_price: int | None = None
-            avg_days = 999
-            best_merchant: str | None = None
+            low_price: int | None = None
+            low_merchant: str | None = None
             best_price: int | None = None
+            best_merchant: str | None = None
+            avg_days = 999
             if cells:
-                avg_price = round(sum(cell.price for cell in cells.values()) / len(cells))
+                prices = [cell.price for cell in cells.values()]
+                avg_price = round(sum(prices) / len(prices))
                 avg_days = min(cell.days for cell in cells.values())
-                best_merchant, best_cell = max(cells.items(), key=lambda item: item[1].price)
+                # 同价时按平台展示顺序取靠前的那个，结果稳定、不会每次刷新跳动
+                order = {name: index for index, name in enumerate(platforms)}
+                low_merchant, low_cell = min(
+                    cells.items(), key=lambda kv: (kv[1].price, order[kv[0]])
+                )
+                low_price = low_cell.price
+                best_merchant, best_cell = max(
+                    cells.items(), key=lambda kv: (kv[1].price, -order[kv[0]])
+                )
                 best_price = best_cell.price
 
             profit: int | None = None
             profit_rate: float | None = None
-            if avg_price is not None:
-                profit = avg_price - game.cost_price
+            if low_price is not None:
+                profit = low_price - game.cost_price
                 # 成本为 0 时收益率无意义，给 None 让前端显示占位符
                 profit_rate = round(profit / game.cost_price * 100, 1) if game.cost_price else None
 
             total_cost += game.cost_price
-            if avg_price is not None:
-                total_value += avg_price
+            if low_price is not None:
+                total_avg += avg_price or 0
+                total_low += low_price
                 # 盈亏只跟「有报价的资产」比：拿全部成本去减部分价值，
                 # 一旦有几件没录价，收益率会被算成 -80% 这种失真数字
                 priced_cost += game.cost_price
@@ -126,6 +144,8 @@ class BoardService:
                     watch=game.watch,
                     quotes=cells,
                     avg_price=avg_price,
+                    low_merchant=low_merchant,
+                    low_price=low_price,
                     best_merchant=best_merchant,
                     best_price=best_price,
                     profit=profit,
@@ -135,15 +155,21 @@ class BoardService:
                 )
             )
 
-        total_profit = total_value - priced_cost
+        total_profit = total_low - priced_cost
         summary = BoardSummary(
             count=len(rows),
             priced_count=priced_count,
             total_cost=total_cost,
-            total_value=total_value,
+            total_avg=total_avg,
+            total_low=total_low,
             total_profit=total_profit,
             total_profit_rate=(round(total_profit / priced_cost * 100, 1) if priced_cost else None),
             stale_count=sum(1 for row in rows if row.freshness == "stale"),
         )
 
-        return BoardData(rows=rows, summary=summary, merchants=platforms)
+        return BoardData(
+            rows=rows,
+            summary=summary,
+            merchants=platforms,
+            last_check=last_check_text(),
+        )

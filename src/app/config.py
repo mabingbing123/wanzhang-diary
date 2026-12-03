@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.6.0"
+    version: str = "0.7.0"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     daily_minute: int = Field(default=0, ge=0, le=59)
     crawl_min_delay: float = Field(default=3.0, ge=0.0)
     crawl_max_delay: float = Field(default=8.0, ge=0.0)
+
+    # --- 打开页面自动查一轮行情 ---
+    refresh_on_open: bool = Field(
+        default=True, description="打开看板就查一轮四平台价（没配采集源时只会空跑并如实提示）"
+    )
+    refresh_cooldown_sec: int = Field(
+        default=600, ge=0, le=86400, description="两轮之间的最小间隔（秒），0=不限制"
+    )
 
     # --- 价格时效阈值（天） ---
     fresh_days: int = Field(default=3, ge=0)
