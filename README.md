@@ -436,6 +436,12 @@ docker compose up -d --build
 
 ---
 
+## 更新日志
+
+每次改动都记在 [CHANGELOG.md](CHANGELOG.md) 里：改了什么、为什么改、影响哪个文件。当前 **v0.4.0**。
+
+---
+
 ## License
 
 [MIT](LICENSE) © 2026 mabingbing123
