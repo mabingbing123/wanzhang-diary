@@ -7,5 +7,6 @@ API 层只负责解析请求、调用 service、翻译异常，不含业务判�
 from .asset_service import AssetService
 from .board_service import BoardService
 from .crawl_service import CrawlService
+from .import_service import ImportService
 
-__all__ = ["AssetService", "BoardService", "CrawlService"]
+__all__ = ["AssetService", "BoardService", "CrawlService", "ImportService"]

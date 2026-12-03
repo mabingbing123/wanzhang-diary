@@ -21,3 +21,7 @@ class NotFoundError(DomainError):
 
 class ValidationError(DomainError):
     """业务规则校验失败（映射为 422）。"""
+
+
+class ServiceUnavailableError(DomainError):
+    """依赖的能力当前不可用，比如 OCR 引擎没装好（映射为 503）。"""

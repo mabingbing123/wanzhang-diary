@@ -4,6 +4,8 @@
 
 一个**跑在自己电脑上**的游戏资产账本：录入卡带 / 主机的买入成本，汇总老猎人、闪金电玩、海螺、闲鱼等各处的回收报价，自动算出**最高回收价、盈亏金额、收益率**，并按价格新鲜度提醒你该刷新了。
 
+买完回来懒得一条条敲？**把订单截图丢进来，本地 OCR 认名字和价格**，勾选确认就入库——不联网、不上传、不调任何云服务。
+
 不发布、不上传、不要登录，数据就是你 `data/tracker.db` 一个文件。
 
 <p>
@@ -12,6 +14,7 @@
   <img alt="Pydantic" src="https://img.shields.io/badge/Pydantic-v2-E92063?logo=pydantic&logoColor=white">
   <img alt="SQLAlchemy" src="https://img.shields.io/badge/SQLAlchemy-2.0%20async-D71F00?logo=sqlalchemy&logoColor=white">
   <img alt="SQLite" src="https://img.shields.io/badge/SQLite-local-003B57?logo=sqlite&logoColor=white">
+  <img alt="OCR" src="https://img.shields.io/badge/OCR-RapidOCR%20(offline)-FF6F00">
   <img alt="License" src="https://img.shields.io/badge/License-MIT-green">
   <img alt="Local only" src="https://img.shields.io/badge/%E6%95%B0%E6%8D%AE-%E4%BB%85%E6%9C%AC%E5%9C%B0-brightgreen">
 </p>
@@ -48,6 +51,45 @@
 - 点「没变」只刷新时间戳，不用重填数字
 
 > 界面不依赖任何 CDN 或外部字体，断网也能正常显示。
+
+---
+
+## 图片导入：截图直接变资产
+
+![图片导入](docs/import.png)
+
+点右上角「📷 图片导入」，把**订单截图**丢进去（选文件 / 拖进来 / `Ctrl+V` 粘贴都行），几秒后得到一张可编辑的确认表：
+
+- 认出的游戏名、平台、价格都是**输入框**，认错了直接改
+- 不是游戏 / 主机的（虚拟点卡、收纳包、会员卡券）默认**不勾选**，并写明原因
+- 库里已有同名资产会标出来，避免建两条一样的账
+- 勾哪几条就导哪几条，一行「导入 3 项」入库
+
+识别是**本地跑的**（RapidOCR + onnxruntime），图片不出本机，也不需要任何 API Key。
+
+### 它是怎么把「标题」和「价格」对上的
+
+不去做复杂的版面分析，而是利用购物列表的固定结构——**价格永远在最右边**：
+
+1. 找出所有 `¥248.00` 这类价格，当作**锚点**（顺手兼容 OCR 把 `00` 认成 `db` 的情况）
+2. 取锚点左侧、垂直方向紧邻、左边界对齐的文本行，拼成标题
+3. 标题被 `…` 截断时会压到价格上，所以判断用**左边界**而不是右边界
+4. 按关键词归类：主机 / 数码设备 / 卡带 / 虚拟商品 / 周边配件
+
+实测一张闲鱼「买到的宝贝」截图（4 条商品）能全部正确还原：
+
+| 截图原文 | 识别结果 |
+|---|---|
+| 基本全新 红色沙漠ps5 港版首发 / Day One Edit　`¥248.db` | 红色沙漠　PS5　**248.00** |
+| 全新未拆封：Switch 动物迷城 / Back to the　`¥358.00` | 动物迷城　NS　**358.00** |
+| 索尼PS5 Portal串流掌机港版 / +DOBE硬壳收纳包无　`¥1150.00` | 索尼 Portal 串流掌机　主机　**1150.00** |
+| 百度网盘Svip日卡 支持极速下载倍　`¥3.28` | ⛔ 虚拟商品，默认不导入 |
+
+### 为什么不直接「全自动入库」
+
+OCR 一定会有认错的时候——把价格认错、把配件当游戏。**记错账比手动录慢得多**。所以流程刻意做成「识别 → 人工确认 → 入库」两步，改两个字的成本，远低于事后发现账面不对再翻订单的成本。
+
+> 依赖装不上 / 想关掉这个功能：`pip install -e ".[ocr]"` 安装，或设 `GPT_OCR_ENABLED=false`。接口会返回 503 并提示怎么修，不会静默失败。
 
 ---
 
@@ -96,16 +138,17 @@ wanzhang-diary/
 │   ├── models/                 # Game / Quote（映射既有表，旧库可直接复用）
 │   ├── schemas/                # GameCreate/Out、QuoteCreate/Out、BoardData…
 │   ├── repositories/           # GameRepository / QuoteRepository
-│   ├── services/               # AssetService / BoardService / CrawlService
+│   ├── services/               # AssetService / BoardService / CrawlService / ImportService
+│   ├── recognizers/            # 截图识别：OCR 引擎抽象 + 标题/价格解析
 │   ├── collectors/             # BaseCollector / CSV 解析 / Playwright 采集
-│   ├── api/v1/                 # games · quotes · board · crawl · system
+│   ├── api/v1/                 # games · quotes · board · crawl · imports · system
 │   ├── web/pages.py            # 看板页面（Jinja2，与 API 共用 service）
 │   ├── utils/time_utils.py     # 距今天数 / 时效分级
 │   └── templates/index.html    # 看板模板（Y2K）
 ├── tests/
 │   ├── conftest.py             # 临时库 + ASGI 客户端 + service fixtures
-│   ├── test_api/               # 接口层（CRUD / 报价 / 看板 / 页面）
-│   └── test_services/          # 业务层纯计算
+│   ├── test_api/               # 接口层（CRUD / 报价 / 看板 / 图片导入 / 页面）
+│   └── test_services/          # 业务层纯计算 · 截图解析规则
 ├── data/tracker.db             # 数据库（首次运行自动生成，已 gitignore）
 ├── Dockerfile / docker-compose.yml / Makefile
 ├── pyproject.toml              # 依赖 · ruff · pytest 配置
@@ -138,8 +181,8 @@ python -m venv .venv
 .venv\Scripts\activate          # Windows
 source .venv/bin/activate       # macOS / Linux
 
-# 2. 安装（可编辑模式，含测试工具）
-pip install -e ".[dev]"
+# 2. 安装（可编辑模式，含测试工具 + 截图识别）
+pip install -e ".[dev,ocr]"
 
 # 3. 启动
 python -m app.main
@@ -158,7 +201,7 @@ python -m app.main
 ## 开发
 
 ```bash
-pytest                                  # 21 个用例，覆盖接口 + 业务计算
+pytest                                  # 36 个用例，覆盖接口 + 业务计算 + 截图解析
 ruff check . && ruff format --check .
 ruff check --fix . && ruff format .     # 自动修
 ```
@@ -192,6 +235,8 @@ make run        # 启动
 | `POST` | `/api/v1/games/{id}/quotes` | 录入一条回收价 |
 | `POST` | `/api/v1/games/{id}/confirm` | 「价格没变」：刷新时间戳 |
 | `POST` | `/api/v1/crawl` | 手动触发一轮采集 |
+| `POST` | `/api/v1/imports/analyze` | 上传截图，返回识别候选（**不入库**） |
+| `POST` | `/api/v1/imports/confirm` | 确认导入识别结果 |
 
 ```bash
 curl -X POST http://127.0.0.1:8000/api/v1/games \
@@ -201,6 +246,9 @@ curl -X POST http://127.0.0.1:8000/api/v1/games \
 curl -X POST http://127.0.0.1:8000/api/v1/games/1/quotes \
   -H "Content-Type: application/json" \
   -d '{"merchant":"闪金电玩","price":29000}'
+
+# 截图识别（返回候选，不入库）
+curl -X POST http://127.0.0.1:8000/api/v1/imports/analyze -F "file=@order.jpg"
 ```
 
 > 金额单位均为**分**（`32800` = ¥328.00）；`price` 必须大于 0，成本不能为负，日期须为 `YYYY-MM-DD`，否则返回 422。
@@ -277,6 +325,10 @@ SITE_REGISTRY = [
 | `GPT_DAILY_HOUR` / `GPT_DAILY_MINUTE` | `9` / `0` | 每日采集时间 |
 | `GPT_CRAWL_MIN_DELAY` / `GPT_CRAWL_MAX_DELAY` | `3.0` / `8.0` | 采集间隔（秒） |
 | `GPT_FRESH_DAYS` / `GPT_STALE_DAYS` | `3` / `14` | 时效阈值（天） |
+| `GPT_OCR_ENABLED` | `true` | 是否启用截图识别 |
+| `GPT_OCR_MIN_SCORE` | `0.5` | 识别置信度下限 |
+| `GPT_OCR_MAX_SIDE` | `2000` | 识别前缩小到该长边（越大越准越慢） |
+| `GPT_OCR_MAX_UPLOAD_MB` | `12` | 上传图片大小上限 |
 
 ---
 
@@ -304,7 +356,7 @@ docker compose up -d --build
 - 所以产品不追求假实时，而是保证**「你永远知道这个价格有多新」**——价格会老，但它诚实
 - 真正需要天天盯的只有准备出手的那几张，其余是收藏，没必要陪你焦虑
 
-需要更省力时的替代路径：**截图 OCR 录价**（自己截图 → 识别填入），数据由你主动提供，风险最低（见路线图）。
+需要更省力时的替代路径：**截图 OCR 录价**（自己截图 → 本地识别 → 确认入库），数据由你主动提供，风险最低——这个功能已经做好了，见上文。
 
 ---
 
@@ -322,10 +374,11 @@ docker compose up -d --build
 ## 路线图
 
 - [x] **分层架构重构**：src layout · Pydantic v2 · SQLAlchemy 2.0 async · DI
-- [x] **测试覆盖**：接口 + 业务计算 21 个用例
+- [x] **测试覆盖**：接口 + 业务计算 + 截图解析 36 个用例
 - [x] **容器化**：Dockerfile / docker-compose / healthcheck
+- [x] **截图导入**：本地 OCR 认游戏名与成本价，人工确认后批量入库
 - [ ] **价格历史曲线**：`quotes` 已存全量，加个图表页即可
-- [ ] **截图 OCR 录价**：拍卡商小程序价格页，识别后填价
+- [ ] **截图录回收价**：同一套 OCR 复用到「卡商报价页」，一次录多家
 - [ ] **导出 / 备份**：整库导出 CSV / Excel
 - [ ] **已出售归档**：记录实际成交价，沉淀真实回血数据
 

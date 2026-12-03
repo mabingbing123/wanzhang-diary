@@ -6,7 +6,7 @@
 
 from fastapi import APIRouter
 
-from . import board, crawl, games, quotes, system
+from . import board, crawl, games, imports, quotes, system
 
 router = APIRouter()
 router.include_router(system.router)
@@ -14,5 +14,6 @@ router.include_router(games.router)
 router.include_router(quotes.router)
 router.include_router(board.router)
 router.include_router(crawl.router)
+router.include_router(imports.router)
 
 __all__ = ["router"]

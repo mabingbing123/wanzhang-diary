@@ -20,7 +20,7 @@ from fastapi.responses import JSONResponse
 from .api.v1 import router as v1_router
 from .config import settings
 from .db.session import dispose_engine, get_sessionmaker, init_db
-from .exceptions import DomainError, NotFoundError, ValidationError
+from .exceptions import DomainError, NotFoundError, ServiceUnavailableError, ValidationError
 from .repositories import GameRepository, QuoteRepository
 from .services import CrawlService
 from .web.pages import router as web_router
@@ -76,6 +76,11 @@ def _register_exception_handlers(app: FastAPI) -> None:
     @app.exception_handler(ValidationError)
     async def _invalid(_: Request, exc: ValidationError) -> JSONResponse:
         return JSONResponse(status_code=422, content={"detail": exc.message})
+
+    @app.exception_handler(ServiceUnavailableError)
+    async def _unavailable(_: Request, exc: ServiceUnavailableError) -> JSONResponse:
+        # OCR 引擎没装好这类问题：告诉用户「怎么修」，而不是只回一个 500
+        return JSONResponse(status_code=503, content={"detail": exc.message})
 
     @app.exception_handler(DomainError)
     async def _domain(_: Request, exc: DomainError) -> JSONResponse:

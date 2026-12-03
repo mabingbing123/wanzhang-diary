@@ -2,18 +2,24 @@
 
 from .board import BoardData, BoardRow, BoardSummary, QuoteCell
 from .crawl import CrawlResult
-from .game import GameCreate, GameOut, GameUpdate
+from .game import Category, GameCreate, GameOut, GameUpdate
+from .import_asset import ImportAnalysis, ImportConfirmRequest, ImportConfirmResult, RecognizedItem
 from .quote import QuoteCreate, QuoteOut
 
 __all__ = [
     "BoardData",
     "BoardRow",
     "BoardSummary",
+    "Category",
     "QuoteCell",
     "CrawlResult",
     "GameCreate",
     "GameUpdate",
     "GameOut",
+    "ImportAnalysis",
+    "ImportConfirmRequest",
+    "ImportConfirmResult",
+    "RecognizedItem",
     "QuoteCreate",
     "QuoteOut",
 ]

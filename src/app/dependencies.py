@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.session import get_sessionmaker
 from .repositories import GameRepository, QuoteRepository
-from .services import AssetService, BoardService, CrawlService
+from .services import AssetService, BoardService, CrawlService, ImportService
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -39,3 +39,8 @@ def get_board_service(session: AsyncSession = Depends(get_session)) -> BoardServ
 def get_crawl_service(session: AsyncSession = Depends(get_session)) -> CrawlService:
     """采集编排服务。"""
     return CrawlService(session, GameRepository(session), QuoteRepository(session))
+
+
+def get_import_service(session: AsyncSession = Depends(get_session)) -> ImportService:
+    """截图导入服务（识别 + 落库）。"""
+    return ImportService(session, GameRepository(session))

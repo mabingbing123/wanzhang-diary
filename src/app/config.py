@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.2.0"
+    version: str = "0.3.0"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -52,6 +52,12 @@ class Settings(BaseSettings):
     # --- 价格时效阈值（天） ---
     fresh_days: int = Field(default=3, ge=0)
     stale_days: int = Field(default=14, ge=0)
+
+    # --- 图片识别（截图导入资产）---
+    ocr_enabled: bool = True
+    ocr_min_score: float = Field(default=0.5, ge=0.0, le=1.0)
+    ocr_max_side: int = Field(default=2000, ge=400, description="识别前把图片长边缩到多少像素")
+    ocr_max_upload_mb: int = Field(default=12, ge=1, le=50, description="上传图片大小上限")
 
     # --- 预置回收商（仅作前端下拉默认值，不限制实际录入） ---
     default_merchants: list[str] = Field(
