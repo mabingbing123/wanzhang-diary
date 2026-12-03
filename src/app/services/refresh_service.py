@@ -7,10 +7,10 @@
 - 距离上一轮不到冷却时间 → 回 ``cooling`` 并告诉还差几秒（F5 连点不会把站点打疼）；
 - 否则跑一轮采集，把结果落库并回报条数。
 
-采集源是可插拔的（见 ``collectors/``）。默认的 ``PublicPageCollector`` 里
-``SITE_REGISTRY`` 为空——淘宝 / 京东 / 拼多多 / 闲鱼 都要求登录或过验证码，
-程序不会去绕，所以未配置源时这一轮会明确回报 ``has_sources=False``，
-让界面老实显示「价格来自上次录入」而不是假装查过了。
+采集源是可插拔的（见 ``collectors/``）。默认的 ``BrowserCollector`` 直接复用
+``data/browser-profile`` 里你自己的登录态去查四平台价格，不破解任何风控签名；
+如果这套登录态还没建立，这一轮会回报 ``needs_login``，让界面明确提示
+「去登录采集扫一次码」，而不是假装查过了。
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from datetime import datetime
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from ..collectors import BaseCollector, PublicPageCollector
+from ..collectors import BaseCollector, build_default_collector
 from ..config import settings
 from ..repositories import GameRepository, QuoteRepository
 from ..schemas import RefreshReport
@@ -35,6 +35,8 @@ logger = logging.getLogger(__name__)
 _RUNNING = False
 _LAST_RUN: float | None = None  # time.monotonic()，只用来算冷却
 _LAST_CHECK_AT: datetime | None = None
+# 上一轮有哪些平台没登录：冷却期里也要能把这句话带出来，不然用户永远看不到提示
+_LAST_NEEDS: list[str] = []
 
 
 def last_check_text() -> str:
@@ -49,19 +51,27 @@ def _describe(report: RefreshReport) -> str:
     if report.skipped == "busy":
         return "上一轮行情查询还在跑，这次先不重复发起"
     if report.skipped == "cooling":
-        return f"刚查过，{report.wait_seconds} 秒后可以再查"
+        hint = f"；{_LAST_NEEDS[0]} 等还没登录，点「登录采集」补一次" if _LAST_NEEDS else ""
+        return f"刚查过，{report.wait_seconds} 秒后可以再查{hint}"
     if report.skipped == "disabled":
         return "自动查价已在配置里关闭（GPT_REFRESH_ON_OPEN=false）"
     if not report.has_sources:
         return (
-            "未配置自动查价源：淘宝 / 京东 / 拼多多 / 闲鱼 都需要登录或过验证码，"
-            "程序不会去绕，所以价格仍是你上次录入的那份"
+            "没有可用的查价源：装好 playwright 或把 GPT_BROWSER_COLLECT 打开，"
+            "否则价格只能沿用上次录入的那份"
         )
+    if report.needs_login:
+        need = " / ".join(report.needs_login)
+        if report.collected:
+            return f"已更新 {report.collected} 条报价；{need} 未登录，点「登录采集」补一次"
+        return f"{need} 还没登录（或登录过期），点右上角「登录采集」扫一次码就能自动查价"
     if report.collected:
         return f"本轮取到 {report.collected} 条新报价，已更新看板"
     if report.blocked:
         return f"{report.blocked} 个站点被验证码 / 登录墙拦下，本轮没取到价"
-    return "本轮没有取到新报价，沿用上次记录"
+    if report.errors:
+        return f"本轮没取到价：{report.errors[0]}"
+    return "本轮没有取到新报价（页面上没匹配到这几件东西），沿用上次记录"
 
 
 class RefreshService:
@@ -77,7 +87,7 @@ class RefreshService:
         self._session = session
         self._games = games
         self._quotes = quotes
-        self._collector = collector or PublicPageCollector()
+        self._collector = collector or build_default_collector()
 
     async def refresh(self, *, force: bool = False) -> RefreshReport:
         """按需跑一轮。
@@ -88,7 +98,7 @@ class RefreshService:
         Returns:
             ``RefreshReport``：跑没跑、为什么没跑、取到多少条。
         """
-        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING
+        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING, _LAST_NEEDS
 
         if not settings.refresh_on_open and not force:
             disabled = RefreshReport(ran=False, skipped="disabled")
@@ -127,6 +137,7 @@ class RefreshService:
 
             _LAST_RUN = time.monotonic()
             _LAST_CHECK_AT = datetime.now()
+            _LAST_NEEDS = list(result.needs_login)
 
             report = RefreshReport(
                 ran=True,
@@ -135,14 +146,16 @@ class RefreshService:
                 collected=result.collected,
                 blocked=result.blocked,
                 errors=result.errors,
+                needs_login=result.needs_login,
                 seconds=round(elapsed, 2),
                 checked_at=_LAST_CHECK_AT.strftime("%H:%M:%S"),
             )
             report.message = _describe(report)
             logger.info(
-                "行情刷新 collected=%d blocked=%d 耗时=%.2fs",
+                "行情刷新 collected=%d blocked=%d 待登录=%d 耗时=%.2fs",
                 report.collected,
                 report.blocked,
+                len(report.needs_login),
                 elapsed,
             )
             return report

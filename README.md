@@ -184,7 +184,7 @@ wanzhang-diary/
 │   ├── repositories/           # GameRepository / QuoteRepository / LookupRepository
 │   ├── services/               # AssetService / BoardService / CrawlService / ImportService / TitleResolver
 │   ├── recognizers/            # 截图识别：OCR 引擎抽象 + 标题/价格解析 + 名称清洗 + 别名表
-│   ├── collectors/             # BaseCollector / CSV 解析 / Playwright 采集
+│   ├── collectors/             # browser（登录态真浏览器）/ public_page（匿名兜底）/ CSV 解析
 │   ├── api/v1/                 # games · quotes · board · crawl · imports · system
 │   ├── web/pages.py            # 看板页面（Jinja2，与 API 共用 service）
 │   ├── utils/time_utils.py     # 距今天数 / 时效分级
@@ -193,6 +193,10 @@ wanzhang-diary/
 │   ├── conftest.py             # 临时库 + ASGI 客户端 + service fixtures
 │   ├── test_api/               # 接口层（CRUD / 报价 / 看板 / 图片导入 / 页面）
 │   └── test_services/          # 业务层纯计算 · 截图解析 · 名称清洗 · 联网补全
+├── scripts/
+│   ├── browser_login.py        # 登录采集：弹窗口让你扫码，登录态存 data/browser-profile
+│   └── probe_platform.py       # 查价诊断：逐站看登录态 / 取到几条卡片 / 判定成多少价
+├── 采集登录.bat                 # 双击跑 browser_login.py
 ├── data/tracker.db             # 数据库（首次运行自动生成，已 gitignore）
 ├── Dockerfile / docker-compose.yml / Makefile
 ├── pyproject.toml              # 依赖 · ruff · pytest 配置
@@ -238,18 +242,19 @@ python -m app.main
 > **Windows 日常使用**：装好之后直接双击根目录的 `启动.bat` 就行——它会切到项目目录、起服务、5 秒后自动打开浏览器。
 > 改过 Python 代码必须重启服务才生效（模板改动刷新页面即可）。
 
-> 想要公开页面自动采集，再装可选依赖：
+> 想让「打开页面就查一轮四平台价」真正取到数，再装浏览器依赖：
 > ```bash
 > pip install -e ".[crawl]"
 > playwright install chromium
 > ```
+> 然后双击 **`采集登录.bat`**，在弹出的窗口里把淘宝 / 京东 / 拼多多 / 闲鱼各扫一次码。
 
 ---
 
 ## 开发
 
 ```bash
-pytest                                  # 77 个用例，覆盖接口 + 业务计算 + 截图解析 + 名称清洗/补全
+pytest                                  # 103 个用例，覆盖接口 + 业务计算 + 截图解析 + 名称清洗/补全
 ruff check . && ruff format --check .
 ruff check --fix . && ruff format .     # 自动修
 ```
@@ -284,6 +289,8 @@ make run        # 启动
 | `POST` | `/api/v1/games/{id}/quotes` | 录入一条平台报价 |
 | `POST` | `/api/v1/games/{id}/confirm` | 「价格没变」：刷新时间戳 |
 | `POST` | `/api/v1/crawl` | 手动触发一轮采集 |
+| `POST` | `/api/v1/board/refresh` | 查一轮四平台行情（页面每次打开自动打，带冷却与单飞） |
+| `POST` | `/api/v1/board/browser-login` | 弹出登录采集窗口（本机 GUI，扫码登录四平台） |
 | `POST` | `/api/v1/imports/analyze` | 上传截图，返回识别候选（**不入库**），`?online=false` 可离线 |
 | `POST` | `/api/v1/imports/resolve` | 补全单个游戏名（返回最佳建议 + 候选） |
 | `POST` | `/api/v1/imports/confirm` | 确认导入识别结果 |
@@ -347,26 +354,38 @@ asyncio.run(main())
 
 按**游戏名精确匹配**已有资产，名字对不上的行会跳过并在 `errors` 里列出（不会静默丢数据）。
 
-### 3. 公开页面采集（可选）
+### 3. 自动查价：用你自己的登录态（推荐路径）
 
-在 `src/app/collectors/public_page.py` 的 `SITE_REGISTRY` 里配好目标站点：
+四家平台的搜索页**在未登录时一律拿不到结果**（淘宝「亲，请登录」、京东跳登录页、拼多多跳登录页、闲鱼直接「非法访问」）。这是实测结论，不是猜测。
 
-```python
-SITE_REGISTRY = [
-    SiteConfig(
-        merchant="某站",
-        search_url="https://example.com/search?q={kw}",
-        item_selector=".product-card",
-        price_selector=".price",
-    ),
-]
+所以本项目走的是「**借用你自己的登录态**」，而不是破解站点的风控签名：
+
+1. 双击根目录 **`采集登录.bat`**，或点看板右上角的「🔑 登录采集」；
+2. 在弹出的 Chromium 窗口里把四个平台各登录一次（扫码就行，只登一两个也可以）；
+3. 回命令行按回车，脚本会检查各站登录 cookie 并打印结果。
+
+登录态存在 `data/browser-profile/`（已 gitignore，不会进仓库、不会上传）。之后每次打开看板：
+
+```
+拉起浏览器 → 复用这份登录态 → 打开搜索页 → 读首屏商品卡片的价格 → 取最低价入库
 ```
 
-配好后点页面上的「立即查价」，或者直接刷新页面——**每次打开都会自动跑一轮**。
+几个刻意守住的边界：
 
-> ⚠️ 只配**无需登录的公开页面**。采集器内置随机停顿（默认 3–8 秒）、单轮限量，遇到验证码 / 登录墙会自动中止并提示改用手动录入。
->
-> 淘宝 / 京东 / 拼多多 / 闲鱼 的搜索页都要求登录或过验证码，程序**不会去绕**。所以默认状态下这一轮会自动跑、但取不到价，页面顶部状态条会明说「未配置自动查价源，价格仍是上次录入的那份」，而不是假装刚查过。
+- **不破解签名**：`anti_content` / `sign` / `_m_h5_tk` 这类风控参数由页面自己的 JS 算，程序只读页面上**已经渲染出来**的价格；
+- **不并发轰炸**：一次只开一个搜索页，站点间间隔默认 1.2 秒，单轮最多 10 件；
+- **遇阻即停**：出现验证码 / 登录墙，该站立即放弃并把平台名回报到页面顶部，让你去补登录，绝不尝试绕过；
+- **登录态过期是常态**（一般几周），过期后状态条会点名「拼多多 / 闲鱼 还没登录」，重跑一次 `采集登录.bat` 即可。
+
+> **查不到价时怎么定位**：跑一次诊断脚本，它会逐站告诉你「登录态有没有 / 取到几条卡片文本 / 判定成多少价」——
+> ```bash
+> .venv\Scripts\python.exe scripts\probe_platform.py "塞尔达传说 王国之泪"
+> ```
+> 输出里若「取到 0 条」，说明站点改版了选择器，把输出发我，我按真实结构调 `collectors/browser.py` 里的 `SITES`。
+
+> ⚠️ 闲鱼对自动化最敏感（会返回「非法访问」）。若它始终取不到，就把闲鱼价手动录一次——其余三家照常自动跑，看板盈亏按**已取到的最低平台价**算，缺报价会明确标注。
+
+**备用采集器**：`collectors/public_page.py` 里还有个匿名版（`SITE_REGISTRY`，默认空表），只适合结构简单、无需登录的公开页面；四家电商用它基本是空转。关掉浏览器采集（`GPT_BROWSER_COLLECT=false`）时才会退回它。
 
 ---
 
@@ -383,6 +402,10 @@ SITE_REGISTRY = [
 | `GPT_ENABLE_SCHEDULER` | `true` | 是否启用每日定时采集 |
 | `GPT_DAILY_HOUR` / `GPT_DAILY_MINUTE` | `9` / `0` | 每日采集时间 |
 | `GPT_CRAWL_MIN_DELAY` / `GPT_CRAWL_MAX_DELAY` | `3.0` / `8.0` | 采集间隔（秒） |
+| `GPT_BROWSER_COLLECT` | `true` | 用 `data/browser-profile` 里的登录态查价；`false` = 退回匿名采集器 |
+| `GPT_BROWSER_HEADLESS` | `false` | 无头运行；无头更容易被判成机器人，出问题先看窗口里发生了什么 |
+| `GPT_BROWSER_MAX_GAMES` | `10` | 单轮最多查几件资产（四平台 × N） |
+| `GPT_BROWSER_SITE_DELAY` | `1.2` | 同一件资产在四个站点之间的间隔（秒） |
 | `GPT_FRESH_DAYS` / `GPT_STALE_DAYS` | `3` / `14` | 时效阈值（天） |
 | `GPT_REFRESH_ON_OPEN` | `true` | 打开看板时自动查一轮行情；`false` = 只能手动点「立即查价」 |
 | `GPT_REFRESH_COOLDOWN_SEC` | `600` | 两轮之间最小间隔（秒），0 = 不限制（F5 连点会真的去查） |
@@ -412,9 +435,11 @@ docker compose up -d --build
 
 这是本项目最需要坦白的地方。
 
-**能做到的**：公开网页的低频采集（Playwright），加手动 / CSV 录入。
+**能做到的**：用**你自己的登录态**开真浏览器读搜索页上已经渲染的价格（不用你每次手点），加手动 / CSV / 截图录入。
 
 **做不到的**：老猎人、闪金电玩这类**只存在于小程序里**的报价，没有公开网页，也没有对外接口。抓它们的私有接口属于程序破解，接口有签名加密且随时改版，几天就失效，还可能让你的账号被风控——所以本项目**不做，也不建议做**。
+
+**也不会做的**：逆向拼多多 `anti_content`、淘宝 `sign`、京东 `h5st` 这类风控签名。那类脚本要挂着你账号的 token 跑、几周就失效、封号风险最高，收益却只是「省一次登录」。用现成浏览器 + 你已有的登录态，效果一样，风险低一个量级。
 
 **这条设计是刻意的，不是偷懒**：
 
@@ -431,7 +456,8 @@ docker compose up -d --build
 本项目定位为**个人自用工具**：
 
 - 账目数据全部留在本地，不发布、不上传、不商用、不转售
-- 采集仅限公开可见页面，低频、模拟人工间隔
+- 查价只在**你自己登录的浏览器会话**里读页面上已渲染的价格，不改签名、不伪造请求、不碰账号密码
+- 低频：站点间间隔 1.2 秒、单轮最多 10 件、打开看板触发且 10 分钟冷却
 - 名称补全只调**公开、免登录、免 Key 的只读接口**（萌娘百科 / Steam / VNDB 的搜索接口），只发游戏名、不发图片、不发账号，单名字最多 3 次请求、有超时和并发上限，结果本地缓存 30 天
 - 不做接口破解、不绕过验证码 / 登录墙、不高频批量抓取
 - 请自行遵守各平台用户协议；因使用方式不当产生的后果由使用者承担
@@ -441,8 +467,9 @@ docker compose up -d --build
 ## 路线图
 
 - [x] **分层架构重构**：src layout · Pydantic v2 · SQLAlchemy 2.0 async · DI
-- [x] **测试覆盖**：接口 + 业务计算 + 截图解析 + 名称清洗/补全 77 个用例
+- [x] **测试覆盖**：接口 + 业务计算 + 截图解析 + 名称清洗/补全 103 个用例
 - [x] **容器化**：Dockerfile / docker-compose / healthcheck
+- [x] **真浏览器查价**：复用你自己的登录态读四平台搜索页，不破解风控签名
 - [x] **截图导入**：本地 OCR 认游戏名与成本价，人工确认后批量入库
 - [x] **名称规范化 + 联网补全**：识别平台/类型，把被截断的游戏名补成完整译名（可离线）
 - [ ] **价格历史曲线**：`quotes` 已存全量，加个图表页即可

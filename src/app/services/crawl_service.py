@@ -11,6 +11,7 @@ import logging
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..collectors import BaseCollector, CollectorBlocked, PublicPageCollector
+from ..config import settings
 from ..repositories import GameRepository, QuoteRepository
 from ..schemas import CrawlResult
 
@@ -58,33 +59,60 @@ class CrawlService:
         blocked = 0
         errors: list[str] = []
 
-        for game in games:
-            try:
-                quotes = await self._collector.collect(game.name)
-            except CollectorBlocked as exc:
-                # 遇验证码 / 登录墙：立即停止该站点，绝不尝试绕过
-                blocked += 1
-                errors.append(str(exc))
-                logger.warning("采集被阻断: %s", exc)
-                continue
-            except Exception as exc:  # noqa: BLE001  单件失败不影响整轮
-                errors.append(f"{game.name}: {exc}")
-                logger.exception("采集异常: %s", game.name)
-                continue
+        # 浏览器采集器一轮只拉一次浏览器，逐件查完再关；别每件都冷启动一个 Chromium
+        limit = getattr(self._collector, "max_games", None) or settings.browser_max_games
+        batch = games[:limit]
+        if len(games) > len(batch):
+            errors.append(f"本轮只查前 {len(batch)} 件（共 {len(games)} 件），其余等下一轮")
 
-            for quote in quotes:
-                await self._quotes.add(
-                    game_id=game.id,
-                    merchant=quote.merchant,
-                    price=quote.price,
-                    source=quote.source,
-                )
-                collected += 1
+        try:
+            for game in batch:
+                try:
+                    quotes = await self._collector.collect(game.name)
+                except CollectorBlocked as exc:
+                    # 遇验证码 / 登录墙：立即停止该站点，绝不尝试绕过
+                    blocked += 1
+                    errors.append(str(exc))
+                    logger.warning("采集被阻断: %s", exc)
+                    continue
+                except Exception as exc:  # noqa: BLE001  单件失败不影响整轮
+                    errors.append(f"{game.name}: {exc}")
+                    logger.exception("采集异常: %s", game.name)
+                    continue
+
+                for quote in quotes:
+                    await self._quotes.add(
+                        game_id=game.id,
+                        merchant=quote.merchant,
+                        price=quote.price,
+                        source=quote.source,
+                    )
+                    collected += 1
+        finally:
+            await self._collector.aclose()
 
         if collected:
             await self._session.commit()
 
-        logger.info("采集完成: games=%d collected=%d blocked=%d", len(games), collected, blocked)
+        raw_needs = getattr(self._collector, "needs_login", set()) or set()
+        # 按站点配置顺序回报（淘宝/京东/拼多多/闲鱼），别按字典序乱排
+        # 按站点配置顺序回报（淘宝/京东/拼多多/闲鱼），别按字典序乱排
+        site_order = [
+            getattr(s, "platform", s) for s in getattr(self._collector, "sites", ()) or ()
+        ]
+        needs_login = [p for p in site_order if p in raw_needs]
+        needs_login += sorted(set(raw_needs) - set(needs_login))
+        logger.info(
+            "采集完成: games=%d collected=%d blocked=%d 待登录=%d",
+            len(batch),
+            collected,
+            blocked,
+            len(needs_login),
+        )
         return CrawlResult(
-            games=len(games), collected=collected, blocked=blocked, errors=errors[:20]
+            games=len(batch),
+            collected=collected,
+            blocked=blocked,
+            errors=errors[:20],
+            needs_login=needs_login,
         )

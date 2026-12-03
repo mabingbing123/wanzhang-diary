@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.7.0"
+    version: str = "0.8.0"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -55,6 +55,25 @@ class Settings(BaseSettings):
     )
     refresh_cooldown_sec: int = Field(
         default=600, ge=0, le=86400, description="两轮之间的最小间隔（秒），0=不限制"
+    )
+
+    # --- 真实浏览器采集（用你自己的登录态查价）---
+    browser_collect: bool = Field(
+        default=True,
+        description="启用浏览器采集器：用 data/browser-profile 里的登录态查四平台价",
+    )
+    browser_headless: bool = Field(
+        default=False,
+        description="无头模式。默认 False——无头更容易被判成机器人，出问题先看窗口里发生了什么",
+    )
+    browser_max_games: int = Field(
+        default=10, ge=1, le=50, description="单轮最多查几件资产（四平台 × N，别一次开太多）"
+    )
+    browser_site_delay: float = Field(
+        default=1.2, ge=0.0, le=30.0, description="同一件资产在四个站点之间的间隔（秒）"
+    )
+    browser_launch_timeout: float = Field(
+        default=30.0, ge=5.0, le=120.0, description="拉起浏览器的超时（秒），超时只让本轮失败"
     )
 
     # --- 价格时效阈值（天） ---

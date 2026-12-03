@@ -12,3 +12,6 @@ class CrawlResult(BaseModel):
     collected: int = Field(description="新增报价条数")
     blocked: int = Field(description="被验证码 / 登录墙拦截的站点数")
     errors: list[str] = Field(default_factory=list, description="错误明细（最多保留 20 条）")
+    needs_login: list[str] = Field(
+        default_factory=list, description="需要重新登录的平台（浏览器采集器专用）"
+    )

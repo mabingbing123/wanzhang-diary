@@ -7,8 +7,8 @@ from typing import Annotated
 from fastapi import APIRouter, Depends, Query
 
 from ...dependencies import get_board_service, get_refresh_service
-from ...schemas import BoardData, RefreshReport
-from ...services import BoardService, RefreshService
+from ...schemas import BoardData, LoginLaunch, RefreshReport
+from ...services import BoardService, RefreshService, launch_login_window
 
 router = APIRouter(tags=["board"])
 
@@ -33,3 +33,14 @@ async def refresh_board(
     （``busy`` 上一轮没跑完 / ``cooling`` 冷却中 / ``disabled`` 配置关掉了）。
     """
     return await service.refresh(force=force)
+
+
+@router.post("/board/browser-login", response_model=LoginLaunch, summary="弹出登录采集窗口")
+async def browser_login() -> LoginLaunch:
+    """在本机拉起一个浏览器窗口，让用户扫码登录淘宝 / 京东 / 拼多多 / 闲鱼。
+
+    登录态写进 ``data/browser-profile``，之后「打开即查」直接复用。
+    这是本机 GUI 操作：只开窗口，不代填账号、不碰密码、不绕过验证码。
+    """
+    started, message = launch_login_window()
+    return LoginLaunch(started=started, message=message)

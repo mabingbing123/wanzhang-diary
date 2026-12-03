@@ -1,6 +1,6 @@
 [project]
 name = "wanzhang-diary"
-version = "0.7.0"
+version = "0.8.0"
 description = "玩账日记 · 记录游戏卡带/主机买入成本，对比各平台回收价算盈亏的本地看板"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -20,8 +20,8 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# 可选：公开页面采集需要 Playwright（还要额外下载浏览器内核）
-crawl = ["playwright>=1.40"]
+# 可选：真浏览器查价（复用你自己的登录态）需要 Playwright + chromium 内核
+crawl = ["playwright>=1.44"]
 # 可选：截图导入（OCR）。onnxruntime 在部分老 CPU 上会「导入即段错误」，
 # 遇到就降到 1.20.x —— 所以这里给个上限，避免自动升到不兼容的新版。
 ocr = [

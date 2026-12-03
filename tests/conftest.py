@@ -16,6 +16,8 @@ os.environ["GPT_DB_PATH"] = str(_TMP_DIR / "test.db")
 os.environ["GPT_ENABLE_SCHEDULER"] = "false"
 # 测试默认离线：名称补全走本地别名表，不访问任何外部接口
 os.environ["GPT_LOOKUP_ENABLED"] = "false"
+# 测试不拉真浏览器：浏览器采集器要 GUI 和登录态，用例里用假采集器替身
+os.environ["GPT_BROWSER_COLLECT"] = "false"
 
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

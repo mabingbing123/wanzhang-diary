@@ -27,6 +27,7 @@ def reset_refresh_state() -> AsyncIterator[None]:
     module._RUNNING = False
     module._LAST_RUN = None
     module._LAST_CHECK_AT = None
+    module._LAST_NEEDS = []
     yield
     module._RUNNING = False
     module._LAST_RUN = None
@@ -68,7 +69,7 @@ async def test_refresh_without_sources_reports_honestly(client) -> None:
     assert data["has_sources"] is False
     assert data["collected"] == 0
     assert data["blocked"] == 0
-    assert "未配置自动查价源" in data["message"]
+    assert "没有可用的查价源" in data["message"]
     assert data["checked_at"]  # 界面上要显示「上次 HH:MM:SS」，必须有值
 
 
@@ -132,3 +133,29 @@ async def test_busy_when_another_round_is_running(client) -> None:
     data = (await client.post("/api/v1/board/refresh")).json()
     assert data["ran"] is False
     assert data["skipped"] == "busy"
+
+
+async def test_missing_login_is_surfaced_in_message(client) -> None:
+    """采集器没登录态时：不许说「查过了」，要指名道姓让用户去登录。"""
+    await client.post("/api/v1/games", json={"name": "塞尔达", "cost_price": 32800})
+
+    class NoLoginCollector(FakeCollector):
+        def __init__(self) -> None:
+            super().__init__()
+            self.needs_login = {"拼多多", "闲鱼"}
+
+        async def collect(self, keyword: str) -> list[CollectedQuote]:
+            self.calls.append(keyword)
+            return []
+
+    async with get_sessionmaker()() as session:
+        service = RefreshService(
+            session, GameRepository(session), QuoteRepository(session), NoLoginCollector()
+        )
+        report = await service.refresh(force=True)
+
+    assert report.has_sources is True
+    assert report.collected == 0
+    assert report.needs_login == ["拼多多", "闲鱼"]
+    assert "登录采集" in report.message
+    assert "拼多多" in report.message

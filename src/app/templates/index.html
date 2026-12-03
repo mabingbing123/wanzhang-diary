@@ -325,6 +325,7 @@
     <div class="toolbar">
       <button class="primary" onclick="openAdd()">＋ 添加资产</button>
       <button onclick="openImport()">📷 图片导入</button>
+      <button onclick="openLogin(this)">🔑 登录采集</button>
       <button onclick="doRefresh(true, this)">立即查价</button>
     </div>
   </header>
@@ -652,6 +653,21 @@ async function doRefresh(force, btn){
     quoteBarSet('err', '行情查询失败：' + e.message);
   }finally{
     if(btn){ btn.disabled = false; btn.textContent = '立即查价'; }
+  }
+}
+
+async function openLogin(btn){
+  if(btn) btn.disabled = true;
+  quoteBarSet('busy', '正在拉起登录窗口…');
+  try{
+    const r = await fetch('/api/v1/board/browser-login', {method:'POST'});
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(d.detail || ('HTTP ' + r.status));
+    quoteBarSet(d.started ? 'ok' : 'warn', d.message + (d.started ? '（登录完回来点「立即查价」验一下）' : ''));
+  }catch(e){
+    quoteBarSet('err', '登录窗口没起来：' + e.message);
+  }finally{
+    if(btn) btn.disabled = false;
   }
 }
 

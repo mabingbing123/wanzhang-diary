@@ -41,6 +41,10 @@ class BaseCollector(ABC):
         """
         raise NotImplementedError
 
+    async def aclose(self) -> None:
+        """释放资源（如浏览器进程）。默认无资源可释放，需要时覆盖。"""
+        return None
+
 
 class CollectorBlocked(RuntimeError):
     """采集被目标站点阻断（验证码 / 登录墙 / 频率限制）。
