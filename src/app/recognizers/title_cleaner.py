@@ -218,6 +218,9 @@ class CleanedTitle:
     truncated: bool
     """原始标题是否被省略号截断（说明名字可能不完整）。"""
 
+    alias_filled: bool = False
+    """名字是不是靠本地别名表补成完整名的（补过就不该再提示「可能不完整」）。"""
+
     @property
     def platform_label(self) -> str:
         """给人看的平台名；没识别出来时明确说「未识别」。"""
@@ -351,7 +354,13 @@ def clean(title: str) -> CleanedTitle:
 
     # 别名表：只在名字很短时启用，避免把完整长名压短
     hinted = hint_for(name)
+    alias_filled = hinted is not None
     if hinted is not None:
         name = hinted
 
-    return CleanedTitle(name=name, platform=platform, truncated=truncated)
+    return CleanedTitle(
+        name=name,
+        platform=platform,
+        truncated=truncated,
+        alias_filled=alias_filled,
+    )

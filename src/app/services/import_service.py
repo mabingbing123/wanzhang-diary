@@ -128,7 +128,8 @@ class ImportService:
                     candidates=outcome.candidates if outcome else [],
                     source=outcome.source if outcome else "",
                     source_label=outcome.source_label if outcome else "",
-                    note=outcome.note if outcome else "",
+                    note=(outcome.note if outcome else "")
+                    or ("已按本地别名表补全" if item.alias_filled else ""),
                 )
             )
 

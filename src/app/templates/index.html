@@ -188,8 +188,11 @@
   .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex:none}
 
   /* ---------- 图片导入 ---------- */
-  /* 弹窗吃满可用高度：标题和按钮固定，只有列表滚动，不用来回拉 */
-  dialog.wide{width:min(880px,calc(100vw - 24px));overflow:hidden;display:flex;flex-direction:column}
+  /* 弹窗吃满可用高度：标题和按钮固定，只有列表滚动，不用来回拉。
+     display 必须挂在 [open] 上——直接写 dialog.wide{display:flex} 会盖掉
+     浏览器自带的 dialog:not([open]){display:none}，弹窗没打开就先摊在页面底部。 */
+  dialog.wide{width:min(880px,calc(100vw - 24px));overflow:hidden}
+  dialog.wide[open]{display:flex;flex-direction:column}
   dialog.wide .dlg{display:flex;flex-direction:column;min-height:0;flex:1;
     padding:18px 20px 16px;max-height:calc(100dvh - 24px)}
   .drop{border:2.5px dashed #c9b6ea;border-radius:14px;background:#faf7ff;flex:none;
@@ -230,6 +233,7 @@
   .imp-row .i-price{font-family:var(--mono);text-align:right;font-variant-numeric:tabular-nums}
   .imp-note{grid-column:1/-1;font-size:11px;font-weight:700;color:#9a6bab;padding:2px 0 0 30px}
   .imp-note.bad{color:#c2226b}
+  .imp-note.dup{color:#8a7aa8}
   .imp-tag{display:inline-block;font-size:9.5px;font-weight:800;padding:1px 5px;border-radius:5px;
     border:1.5px solid var(--ink);background:var(--lime);color:var(--ink);margin-left:6px;vertical-align:1.5px}
   .imp-tag.warn{background:#ffd3e8}
@@ -751,10 +755,16 @@ function impRow(item){
   row.appendChild(meta);
   impSyncMeta(row);
 
-  if(item.reason || item.duplicate){
+  // 重名只是「记账提醒」，不是「识别出错」：用灰色不用红色，并说明能强行导入
+  if(item.duplicate){
+    const note = document.createElement('div');
+    note.className = 'imp-note dup';
+    note.textContent = '库里已有同名资产，默认不勾选；确实要再记一条就勾上它';
+    row.appendChild(note);
+  } else if(item.reason){
     const note = document.createElement('div');
     note.className = 'imp-note' + (item.keep ? '' : ' bad');
-    note.textContent = (item.keep ? '提示：' : '已过滤：') + (item.reason || '已存在同名资产');
+    note.textContent = (item.keep ? '提示：' : '已过滤：') + item.reason;
     row.appendChild(note);
   }
   return row;

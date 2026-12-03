@@ -51,6 +51,21 @@ def test_short_name_gets_expanded_by_alias_table() -> None:
     assert clean("人类").name == "人类一败涂地"
 
 
+def test_alias_filled_is_marked() -> None:
+    """别名表补过的名字要打标记，否则前端会提示「名称可能不完整」。
+
+    截断标记（truncated）说的只是「原标题断了」，名字补好了就不该再警告；
+    两者必须分开，前端才知道该说「已补全」还是「请核对」。
+    """
+    filled = clean("任天堂 游戏卡带NS人类..V")
+    assert filled.name == "人类一败涂地"
+    assert filled.truncated is True
+    assert filled.alias_filled is True
+
+    untouched = clean("任天堂 游戏NS月姬 表线")
+    assert untouched.alias_filled is False
+
+
 def test_long_name_is_not_shortened_by_alias() -> None:
     """已经够长的名字不能被别名前缀压短——补全的前提是别丢信息。"""
     assert clean("任天堂 游戏NS月姬 表线").name == "月姬 表线"

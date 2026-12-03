@@ -254,6 +254,9 @@ class ParsedItem:
     truncated: bool = False
     """标题是否被 App 用省略号截断——这类名字可能不完整，值得联网补全。"""
 
+    alias_filled: bool = False
+    """名字已被本地别名表补成完整名（此时 truncated 仍为 True，但不必再提示不完整）。"""
+
     @property
     def is_game_or_hardware(self) -> bool:
         return self.keep
@@ -533,6 +536,7 @@ def parse_items(result: OcrResult) -> list[ParsedItem]:
                 reason=reason,
                 confidence=_confidence(category, cleaned.platform, name, keep, cleaned.truncated),
                 truncated=cleaned.truncated,
+                alias_filled=cleaned.alias_filled,
             )
         )
 
