@@ -72,7 +72,7 @@ async def test_legacy_api_prefix_still_works(client: AsyncClient) -> None:
     """v0.1 的 /api/* 旧路径要保持可用，避免旧脚本失效。"""
     resp = await client.get("/api/merchants")
     assert resp.status_code == 200
-    assert "老猎人" in resp.json()
+    assert "淘宝" in resp.json()
 
 
 async def test_health(client: AsyncClient) -> None:

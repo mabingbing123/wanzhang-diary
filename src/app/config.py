@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.5.1"
+    version: str = "0.6.0"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -67,8 +67,14 @@ class Settings(BaseSettings):
     )
 
     # --- 预置回收商（仅作前端下拉默认值，不限制实际录入） ---
-    default_merchants: list[str] = Field(
-        default_factory=lambda: ["老猎人", "闪金电玩", "海螺电玩", "闲鱼", "淘宝"]
+    default_merchants: list[str] = Field(default_factory=lambda: ["淘宝", "京东", "拼多多", "闲鱼"])
+
+    # --- 看板展示哪些平台 ---
+    # 白名单：只有这几个平台会出现在表格列里，老猎人 / 闪金电玩这类第三方回收商
+    # 即使库里有报价也不显示（数据不删，改这里就能恢复展示）。
+    board_platforms: list[str] = Field(
+        default_factory=lambda: ["淘宝", "京东", "拼多多", "闲鱼"],
+        description="看板展示的平台（按此顺序成列），其余商家只存不展示",
     )
 
     @property

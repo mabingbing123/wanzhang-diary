@@ -15,7 +15,7 @@ async def health() -> dict[str, str]:
     return {"status": "ok", "app": settings.app_name, "version": settings.version}
 
 
-@router.get("/merchants", response_model=list[str], summary="预置回收商")
+@router.get("/merchants", response_model=list[str], summary="预置平台")
 async def list_merchants() -> list[str]:
-    """前端下拉框的默认选项（不限制实际可录入的商家）。"""
+    """录价下拉框的选项：淘宝 / 京东 / 拼多多 / 闲鱼（看板也只展示这几个）。"""
     return settings.default_merchants

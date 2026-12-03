@@ -47,7 +47,7 @@ async def test_quote_on_missing_asset_returns_404(client: AsyncClient) -> None:
 async def test_confirm_unchanged_refreshes_without_retyping(client: AsyncClient) -> None:
     """「价格没变」：价格不变，但会新增一条同样价格的记录来刷新时间戳。"""
     game_id = await _create_game(client)
-    for merchant, price in (("老猎人", 28500), ("闪金电玩", 29000)):
+    for merchant, price in (("淘宝", 28500), ("闲鱼", 29000)):
         await client.post(
             f"/api/v1/games/{game_id}/quotes", json={"merchant": merchant, "price": price}
         )
@@ -58,11 +58,11 @@ async def test_confirm_unchanged_refreshes_without_retyping(client: AsyncClient)
 
     board = (await client.get("/api/v1/board")).json()
     row = board["rows"][0]
-    # 价格没变，最高价仍是 29000
-    assert row["best_price"] == 29000
-    assert row["quotes"]["闪金电玩"]["price"] == 29000
+    # 价格没变，两个平台的均价仍是 28750（28500 与 29000 的平均）
+    assert row["avg_price"] == 28750
+    assert row["quotes"]["闲鱼"]["price"] == 29000
     # 因为刚刷新过，时效一定是 fresh
-    assert row["quotes"]["闪金电玩"]["freshness"] == "fresh"
+    assert row["quotes"]["闲鱼"]["freshness"] == "fresh"
 
 
 async def test_confirm_on_asset_without_quotes(client: AsyncClient) -> None:

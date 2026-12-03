@@ -114,6 +114,13 @@
   .icb svg{width:14px;height:14px;color:var(--ink)}
   .val{margin-top:9px;font-family:var(--mono);font-size:26px;font-weight:800;
     letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
+  .sub{margin-top:3px;font-size:10.5px;font-weight:700;color:#9a8ab4}
+
+  /* 缺报价时的提示条：避免「一片 —」被当成数据丢了 */
+  .tipbar{margin:-6px 0 16px;padding:10px 14px;border:2px solid var(--ink);border-radius:12px;
+    background:#fff8e6;font-size:12px;font-weight:700;color:#7a5a1c;
+    box-shadow:3px 3px 0 var(--ink)}
+  .tipbar b{color:#a8641a}
 
   .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--dim)}
 
@@ -313,13 +320,14 @@
     </div>
     <div class="card c2">
       <div class="card-top">
-        <span class="label">最高回收总值</span>
+        <span class="label">均价总值</span>
         <span class="icb">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
                stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5.5-5.5 3.5 3.5L21 6"/><path d="M15.5 6H21v5.5"/></svg>
         </span>
       </div>
-      <div class="val">{{ money(board.summary.total_best) }}</div>
+      <div class="val">{{ money(board.summary.total_value) }}</div>
+      <div class="sub">{{ board.summary.priced_count }}/{{ board.summary.count }} 件有报价</div>
     </div>
     <div class="card c3">
       <div class="card-top">
@@ -346,6 +354,13 @@
     </div>
   </div>
 
+  {% if board.summary.priced_count < board.summary.count %}
+  <div class="tipbar">
+    还有 <b>{{ board.summary.count - board.summary.priced_count }}</b> 件资产没有淘宝 / 京东 / 拼多多 / 闲鱼的报价，
+    点行尾「录价」补上才会算盈亏。老猎人、闪金电玩这类回收商的报价不再计入看板（数据仍在库里）。
+  </div>
+  {% endif %}
+
   <div class="tablewrap">
   <table>
     <thead>
@@ -353,7 +368,7 @@
         <th>资产</th>
         <th>成本</th>
         {% for m in board.merchants %}<th>{{ m }}</th>{% endfor %}
-        <th>最高回收</th>
+        <th>均价</th>
         <th>盈亏</th>
         <th>收益率</th>
         <th>操作</th>
@@ -373,13 +388,13 @@
           <td class="cell-q">
           {% if q %}
             <span class="dot {{ q.freshness }}" title="{{ q.days }} 天前报价"></span><span class="q {{ 'best' if r.best_merchant == m }}">{{ money(q.price) }}</span>
-            {% if r.best_merchant == m %}<span class="badge-best">最高</span>{% endif %}
+            {% if r.best_merchant == m %}<span class="badge-best">最优</span>{% endif %}
           {% else %}<span class="dash">—</span>{% endif %}
           </td>
         {% endfor %}
         <td class="cell-q">
-          {% if r.best_price is not none %}
-            <strong class="n">{{ money(r.best_price) }}</strong>
+          {% if r.avg_price is not none %}
+            <strong class="n">{{ money(r.avg_price) }}</strong>
           {% else %}<span class="dash">—</span>{% endif %}
         </td>
         <td class="cell-q">
