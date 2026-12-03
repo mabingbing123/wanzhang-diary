@@ -65,7 +65,7 @@
 ## 快速开始
 
 ```bash
-git clone https://github.com/80465804/wanzhang-diary.git
+git clone https://github.com/mabingbing123/wanzhang-diary.git
 cd wanzhang-diary
 ```
 

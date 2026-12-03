@@ -16,7 +16,7 @@ dependencies = [
 crawl = ["playwright>=1.40"]
 
 [project.urls]
-Homepage = "https://github.com/80465804/wanzhang-diary"
+Homepage = "https://github.com/mabingbing123/wanzhang-diary"
 
 [tool.ruff]
 line-length = 100
