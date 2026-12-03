@@ -16,6 +16,7 @@ from __future__ import annotations
 import asyncio
 import random
 import re
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 
 from ..config import settings
@@ -59,7 +60,11 @@ class PublicPageCollector(BaseCollector):
     def __init__(self, sites: list[SiteConfig] | None = None) -> None:
         self.sites = sites if sites is not None else SITE_REGISTRY
 
-    async def collect(self, keyword: str) -> list[CollectedQuote]:
+    async def collect(
+        self, keyword: str, links: Mapping[str, str] | None = None
+    ) -> list[CollectedQuote]:
+        # 匿名采集器只按关键词搜公开页面，不消费链接（它连详情页都可能要登录）
+        del links
         if not self.sites:
             return []
 

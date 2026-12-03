@@ -216,6 +216,30 @@
   .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
   .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px;flex:none}
 
+  /* ---------- 商品链接弹窗 ---------- */
+  dialog.linkdlg{width:min(620px,calc(100vw - 24px))}
+  .ln-tip{margin:-6px 0 14px;font-size:11.5px;line-height:1.75;color:var(--dim);font-weight:600;
+    background:#f4f0ff;border:2px solid #e2d8f5;border-radius:10px;padding:9px 12px}
+  .ln-tip b{color:var(--pink-d)}
+  .ln-row{display:grid;grid-template-columns:58px minmax(0,1fr) 46px 42px;gap:7px;
+    align-items:center;padding:7px 0;border-bottom:1px dashed #ece4f8}
+  .ln-row:last-child{border-bottom:none}
+  .ln-plat{font-size:12px;font-weight:900;color:#5b4a7a}
+  .ln-row input{width:100%;min-width:0;padding:7px 10px;font:inherit;font-size:12.5px;font-weight:600;
+    border-radius:9px;border:2px solid #ddd0ee;background:#faf7ff;color:var(--text)}
+  .ln-row input:focus{outline:none;border-color:var(--pink);background:#fff5fb;
+    box-shadow:0 0 0 3px rgba(255,46,147,.14)}
+  .ln-row input.bound{border-color:#7ed0a8;background:#f2fdf8}
+  .ln-row input::placeholder{color:#b7a8d0;font-weight:500}
+  .ln-btn{border:1.5px solid #d9cbf0;background:#faf7ff;padding:6px 0;cursor:pointer;
+    font:inherit;font-size:11px;font-weight:900;line-height:1;color:#8b7bab;border-radius:7px;
+    transition:.14s}
+  .ln-btn:hover{border-color:var(--pink);color:var(--pink-d);background:#fff0f7}
+  .ln-btn:disabled{opacity:.4;cursor:default}
+  .ln-btn.del:hover{border-color:#c2226b;color:#c2226b}
+  .ln-msg{grid-column:2/-1;font-size:11px;font-weight:700;color:#c2226b;padding:1px 0 2px}
+  .ln-msg.ok{color:#0a7a5a}
+
   /* ---------- 图片导入 ---------- */
   /* 弹窗吃满可用高度：标题和按钮固定，只有列表滚动，不用来回拉。
      display 必须挂在 [open] 上——直接写 dialog.wide{display:flex} 会盖掉
@@ -332,7 +356,7 @@
 
   <div class="quote-bar" id="quote_bar">
     <span class="live"></span>
-    <span class="t" id="quote_bar_text">正在获取淘宝 / 京东 / 拼多多 / 闲鱼 行情…</span>
+    <span class="t" id="quote_bar_text">正在获取 {{ board.merchants|join(' / ') }} 行情…</span>
     <span class="ts" id="quote_bar_time">{{ '上次 ' + board.last_check if board.last_check else '' }}</span>
   </div>
 
@@ -385,7 +409,7 @@
 
   {% if board.summary.priced_count < board.summary.count %}
   <div class="tipbar">
-    还有 <b>{{ board.summary.count - board.summary.priced_count }}</b> 件资产没有淘宝 / 京东 / 拼多多 / 闲鱼的报价，
+    还有 <b>{{ board.summary.count - board.summary.priced_count }}</b> 件资产没有 {{ board.merchants|join(' / ') }} 的报价，
     点行尾「录价」补上才会算盈亏。老猎人、闪金电玩这类回收商的报价不再计入看板（数据仍在库里）。
   </div>
   {% endif %}
@@ -398,7 +422,7 @@
         <th>成本</th>
         {% for m in board.merchants %}<th>{{ m }}</th>{% endfor %}
         <th>均价</th>
-        <th title="四平台里最低的那个价，盈亏按它算">最低</th>
+        <th title="各平台里最低的那个价，盈亏按它算">最低</th>
         <th title="按最低价算：最低价 − 成本">盈亏</th>
         <th>收益率</th>
         <th>操作</th>
@@ -449,6 +473,7 @@
         </td>
         <td class="ops">
           <button class="mini" onclick="openQuote({{ r.id }}, '{{ r.name }}')">录价</button>
+          <button class="mini" onclick="openLinks({{ r.id }}, {{ r.name|tojson }})" title="绑定各平台的商品页地址，之后只查这一件（详情页不用登录）">🔗 链接</button>
           <button class="mini" onclick="confirmUnchanged({{ r.id }})">没变</button>
           <button class="mini" onclick="delGame({{ r.id }}, '{{ r.name }}')">删除</button>
         </td>
@@ -528,6 +553,23 @@
   </div>
 </dialog>
 
+<!-- 商品链接：绑了只查这一件，绕开搜索页风控 -->
+<dialog id="dlgLink" class="linkdlg">
+  <div class="dlg">
+    <h3>商品链接 · <span id="ln_title"></span></h3>
+    <p class="ln-tip">
+      粘<b>商品详情页</b>的地址（不是搜索结果页）。绑好之后每次只查这一件——
+      详情页不会像搜索页那样被限流，<b>没有登录也能查到价</b>。<br>
+      手机端「分享 → 复制链接」带一堆文字也行，直接整段粘进来。
+    </p>
+    <div id="ln_rows"></div>
+    <div class="actions">
+      <button onclick="dlgLink.close()">关闭</button>
+      <button class="primary" onclick="dlgLink.close(); doRefresh(true)">保存后立即查价</button>
+    </div>
+  </div>
+</dialog>
+
 <!-- 图片导入 -->
 <dialog id="dlgImport" class="wide">
   <div class="dlg">
@@ -546,7 +588,7 @@
           <rect x="5" y="11" width="6" height="1" fill="#c9ff3d"/>
         </svg>
         <div class="drop-main">点击选择截图，或把图片拖进来（也支持 Ctrl+V 粘贴）</div>
-        <div class="drop-tip">闲鱼 / 淘宝「买到的宝贝」、回收商报价页都行<br>
+        <div class="drop-tip">淘宝「买到的宝贝」、回收商报价页都行<br>
           自动认游戏名与价格，被截断的名字会联网补全；不是游戏 / 主机的会被标出来</div>
       </div>
       <div class="imp-busy" id="imp_busy" hidden>正在识别… 本地 OCR 约 5–10 秒，随后联网核对名称
@@ -623,6 +665,114 @@ async function delGame(id, name){
   if(r.ok){ location.reload(); } else { alert('删除失败'); }
 }
 
+/* ================= 商品链接（绑了只查这一件，绕开搜索页风控） ================= */
+const dlgLink = document.getElementById('dlgLink');
+const LN_PLATFORMS = {{ board.merchants|tojson }};
+let lnGameId = null;
+let lnBound = {};   // {平台: {platform,url,title,created_at}}
+
+function openLinks(id, name){
+  lnGameId = id;
+  document.getElementById('ln_title').textContent = name;
+  dlgLink.showModal();
+  lnLoad();
+}
+
+async function lnLoad(){
+  const box = document.getElementById('ln_rows');
+  box.innerHTML = '';
+  const loading = document.createElement('div');
+  loading.className = 'ln-msg';
+  loading.textContent = '读取已绑定链接…';
+  box.appendChild(loading);
+
+  lnBound = {};
+  try{
+    const r = await fetch(`/api/v1/games/${lnGameId}/links`);
+    const d = await r.json().catch(() => ({}));
+    if(r.ok) (d.links || []).forEach(l => { lnBound[l.platform] = l; });
+  }catch(e){ /* 读取失败就当没绑定过，保存时还会再校验 */ }
+
+  box.innerHTML = '';
+  LN_PLATFORMS.forEach(p => box.appendChild(lnRow(p)));
+}
+
+function lnRow(platform){
+  const row = document.createElement('div');
+  row.className = 'ln-row';
+
+  const plat = document.createElement('span');
+  plat.className = 'ln-plat';
+  plat.textContent = platform;
+
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.placeholder = '粘贴商品页地址';
+  const bound = lnBound[platform];
+  if(bound){ input.value = bound.url; input.classList.add('bound'); }
+
+  const save = document.createElement('button');
+  save.className = 'ln-btn';
+  save.textContent = '存';
+
+  const del = document.createElement('button');
+  del.className = 'ln-btn del';
+  del.textContent = '删';
+  del.disabled = !bound;
+
+  const msg = document.createElement('div');
+  msg.className = 'ln-msg';
+
+  save.addEventListener('click', () => lnSave(input, save, msg));
+  input.addEventListener('keydown', e => {
+    if(e.key === 'Enter'){ e.preventDefault(); lnSave(input, save, msg); }
+  });
+  del.addEventListener('click', () => lnDel(platform, msg));
+
+  row.append(plat, input, save, del, msg);
+  return row;
+}
+
+async function lnSave(input, btn, msg){
+  const url = input.value.trim();
+  if(!url){ msg.className = 'ln-msg'; msg.textContent = '先把商品页地址粘进来'; return; }
+  btn.disabled = true;
+  msg.className = 'ln-msg';
+  msg.textContent = '保存中…';
+  try{
+    // 不指定平台：让后端按域名自动识别，粘错行也能自动归位
+    const r = await fetch(`/api/v1/games/${lnGameId}/links`, {
+      method:'PUT',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({url}),
+    });
+    const d = await r.json().catch(() => ({}));
+    if(!r.ok) throw new Error(d.detail || ('保存失败（HTTP ' + r.status + '）'));
+    // 后端可能把这条归到别的平台（粘错行），重载一次让链接出现在正确的位置
+    lnLoad();
+    quoteBarSet('ok', `已绑定「${d.platform}」的商品链接，下次查价只查这一件`);
+  }catch(e){
+    msg.textContent = e.message;
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+async function lnDel(platform, msg){
+  if(!confirm(`解绑「${platform}」的链接？以后这家只能靠搜索或手动录价。`)) return;
+  try{
+    const r = await fetch(
+      `/api/v1/games/${lnGameId}/links/${encodeURIComponent(platform)}`,
+      {method:'DELETE'}
+    );
+    if(!r.ok){ throw new Error('解绑失败'); }
+    lnLoad();
+  }catch(e){
+    msg.className = 'ln-msg';
+    msg.textContent = e.message;
+  }
+}
+
 /* ================= 行情查询（每次打开页面自动跑一轮） ================= */
 const quoteBar = document.getElementById('quote_bar');
 const quoteBarText = document.getElementById('quote_bar_text');
@@ -637,7 +787,7 @@ function quoteBarSet(state, text, time){
 
 async function doRefresh(force, btn){
   if(btn){ btn.disabled = true; btn.textContent = '查询中…'; }
-  quoteBarSet('busy', '正在获取淘宝 / 京东 / 拼多多 / 闲鱼 行情…');
+  quoteBarSet('busy', '正在获取 {{ board.merchants|join(' / ') }} 行情…');
   try{
     const r = await fetch('/api/v1/board/refresh' + (force ? '?force=true' : ''), {method:'POST'});
     const d = await r.json().catch(() => ({}));

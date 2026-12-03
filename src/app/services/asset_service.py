@@ -14,7 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from ..collectors.manual import parse_quotes_csv
 from ..exceptions import NotFoundError
 from ..models import Game, Quote
-from ..repositories import GameRepository, QuoteRepository
+from ..repositories import GameLinkRepository, GameRepository, QuoteRepository
 from ..schemas import GameCreate, GameUpdate, QuoteCreate
 
 
@@ -26,10 +26,12 @@ class AssetService:
         session: AsyncSession,
         games: GameRepository,
         quotes: QuoteRepository,
+        links: GameLinkRepository | None = None,
     ) -> None:
         self._session = session
         self._games = games
         self._quotes = quotes
+        self._links = links
 
     # ---------------- 查询 ----------------
     async def list_assets(self) -> Sequence[Game]:
@@ -64,6 +66,8 @@ class AssetService:
         """删除资产及其全部报价。"""
         game = await self.get_asset(game_id)
         # 显式删子表：不依赖 SQLite 的 PRAGMA 是否生效，行为更可预期
+        if self._links is not None:
+            await self._links.delete_by_game(game_id)
         await self._quotes.delete_by_game(game_id)
         await self._games.delete(game)
         await self._session.commit()

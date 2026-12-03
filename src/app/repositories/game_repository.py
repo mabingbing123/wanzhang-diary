@@ -34,7 +34,7 @@ class GameRepository:
     async def get_by_name(self, name: str) -> Game | None:
         """按名称精确匹配（CSV 导入用），返回最早创建的一条。"""
         stmt = select(Game).where(Game.name == name).order_by(Game.id).limit(1)
-        return await self._session.scalars(stmt).first()
+        return (await self._session.scalars(stmt)).first()
 
     async def create(self, **fields: Any) -> Game:
         """插入一条资产并回读自动生成字段（id / created_at）。"""

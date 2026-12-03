@@ -12,8 +12,15 @@ from fastapi import Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from .db.session import get_sessionmaker
-from .repositories import GameRepository, LookupRepository, QuoteRepository
-from .services import AssetService, BoardService, CrawlService, ImportService, RefreshService
+from .repositories import GameLinkRepository, GameRepository, LookupRepository, QuoteRepository
+from .services import (
+    AssetService,
+    BoardService,
+    CrawlService,
+    ImportService,
+    LinkService,
+    RefreshService,
+)
 
 
 async def get_session() -> AsyncIterator[AsyncSession]:
@@ -28,7 +35,14 @@ async def get_session() -> AsyncIterator[AsyncSession]:
 
 def get_asset_service(session: AsyncSession = Depends(get_session)) -> AssetService:
     """资产写操作服务。"""
-    return AssetService(session, GameRepository(session), QuoteRepository(session))
+    return AssetService(
+        session, GameRepository(session), QuoteRepository(session), GameLinkRepository(session)
+    )
+
+
+def get_link_service(session: AsyncSession = Depends(get_session)) -> LinkService:
+    """商品链接绑定服务。"""
+    return LinkService(session, GameRepository(session), GameLinkRepository(session))
 
 
 def get_board_service(session: AsyncSession = Depends(get_session)) -> BoardService:
@@ -38,12 +52,24 @@ def get_board_service(session: AsyncSession = Depends(get_session)) -> BoardServ
 
 def get_crawl_service(session: AsyncSession = Depends(get_session)) -> CrawlService:
     """采集编排服务。"""
-    return CrawlService(session, GameRepository(session), QuoteRepository(session))
+    return CrawlService(
+        session,
+        GameRepository(session),
+        QuoteRepository(session),
+        None,
+        GameLinkRepository(session),
+    )
 
 
 def get_refresh_service(session: AsyncSession = Depends(get_session)) -> RefreshService:
     """「打开页面就查一轮」的执行器（带冷却与单飞）。"""
-    return RefreshService(session, GameRepository(session), QuoteRepository(session))
+    return RefreshService(
+        session,
+        GameRepository(session),
+        QuoteRepository(session),
+        None,
+        GameLinkRepository(session),
+    )
 
 
 def get_import_service(session: AsyncSession = Depends(get_session)) -> ImportService:

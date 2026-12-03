@@ -13,6 +13,7 @@ from .import_asset import (
     TitleResolveRequest,
     TitleResolveResponse,
 )
+from .link import GameLinkIn, GameLinkList, GameLinkOut
 from .quote import QuoteCreate, QuoteOut
 from .refresh import RefreshReport
 
@@ -25,6 +26,9 @@ __all__ = [
     "QuoteCell",
     "CrawlResult",
     "GameCreate",
+    "GameLinkIn",
+    "GameLinkList",
+    "GameLinkOut",
     "GameUpdate",
     "GameOut",
     "ImportAnalysis",

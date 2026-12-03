@@ -23,7 +23,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..collectors import BaseCollector, build_default_collector
 from ..config import settings
-from ..repositories import GameRepository, QuoteRepository
+from ..repositories import GameLinkRepository, GameRepository, QuoteRepository
 from ..schemas import RefreshReport
 from .crawl_service import CrawlService
 
@@ -81,16 +81,28 @@ def _describe(report: RefreshReport) -> str:
                 f"{' / '.join(report.refused)} 拒绝自动化访问（登录也没用），只能手动录一次"
             )
         if report.needs_login:
-            parts.append(f"{' / '.join(report.needs_login)} 还没登录，点「登录采集」扫一次码")
+            parts.append(
+                f"{' / '.join(report.needs_login)} 还没登录：要么点「登录采集」扫码，"
+                "要么在行尾「🔗」绑一条商品链接（商品详情页不用登录也能查）"
+            )
         head = f"已更新 {report.collected} 条；" if report.collected else ""
         return head + "；".join(parts)
     if report.collected:
+        if report.from_links:
+            rest = report.collected - report.from_links
+            tail = f"，另外 {rest} 条来自搜索" if rest > 0 else ""
+            return f"从商品链接取到 {report.from_links} 条报价{tail}，已更新看板"
         return f"本轮取到 {report.collected} 条新报价，已更新看板"
     if report.blocked:
         return f"{report.blocked} 个站点被验证码 / 登录墙拦下，本轮没取到价"
     if report.errors:
         return f"本轮没取到价：{report.errors[0]}"
-    return "本轮没有取到新报价（页面上没匹配到这几件东西），沿用上次记录"
+    if not report.linked:
+        return (
+            "本轮没有取到报价（搜索页没匹配到这几件东西）。"
+            "在行尾点「🔗」把商品页地址粘进去，之后直接查那一件，比搜索稳得多"
+        )
+    return "本轮没有取到新报价（这几条链接没读到价格），沿用上次记录"
 
 
 class RefreshService:
@@ -102,10 +114,12 @@ class RefreshService:
         games: GameRepository,
         quotes: QuoteRepository,
         collector: BaseCollector | None = None,
+        links: GameLinkRepository | None = None,
     ) -> None:
         self._session = session
         self._games = games
         self._quotes = quotes
+        self._links = links
         self._collector = collector or build_default_collector()
 
     async def refresh(self, *, force: bool = False) -> RefreshReport:
@@ -149,7 +163,9 @@ class RefreshService:
             # 没有 sites 属性的自定义采集器视为「已配置」，跑了才知道结果
             has_sources = True if sites is None else bool(sites)
 
-            crawl = CrawlService(self._session, self._games, self._quotes, self._collector)
+            crawl = CrawlService(
+                self._session, self._games, self._quotes, self._collector, self._links
+            )
             started = time.perf_counter()
             result = await crawl.crawl_watchlist()
             elapsed = time.perf_counter() - started
@@ -170,6 +186,8 @@ class RefreshService:
                 needs_login=result.needs_login,
                 refused=result.refused,
                 rate_limited=result.rate_limited,
+                linked=result.linked,
+                from_links=result.from_links,
                 seconds=round(elapsed, 2),
                 checked_at=_LAST_CHECK_AT.strftime("%H:%M:%S"),
             )

@@ -36,6 +36,8 @@ class RefreshReport(BaseModel):
     rate_limited: list[str] = Field(
         default_factory=list, description="被限流的平台（访问频繁），过几分钟再查即可"
     )
+    linked: int = Field(default=0, description="本轮参与查询的「已绑定商品链接」条数")
+    from_links: int = Field(default=0, description="其中真正从商品详情页取到价的条数")
     seconds: float = Field(default=0.0, description="本轮耗时（秒）")
     wait_seconds: int = Field(default=0, description="冷却中还差几秒可以再查")
     checked_at: str = Field(default="", description="本轮检查时间 HH:MM:SS")

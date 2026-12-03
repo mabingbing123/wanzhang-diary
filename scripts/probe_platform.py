@@ -8,11 +8,14 @@
 - 加 ``--net`` 还能看到页面自己发出的接口返回了什么（区分「服务端不给数据」
   和「我们的选择器没抓到」）。
 
+**第一个参数给网址时进入「详情页诊断」**——这是绑了商品链接之后最该验的一条路。
+
 用法::
 
     ./.venv/Scripts/python.exe scripts/probe_platform.py "塞尔达传说 王国之泪"
     ./.venv/Scripts/python.exe scripts/probe_platform.py "月姬" --headless
     ./.venv/Scripts/python.exe scripts/probe_platform.py "月姬" --net
+    ./.venv/Scripts/python.exe scripts/probe_platform.py https://item.jd.com/100012043978.html
 """
 
 from __future__ import annotations
@@ -30,9 +33,11 @@ from app.collectors.browser import (  # noqa: E402
     PROFILE_DIR,
     SITES,
     BrowserCollector,
+    has_price_marker,
     parse_price_cents,
     pick_price,
 )
+from app.collectors.links import detect_platform  # noqa: E402
 
 _PRICE_KEY = re.compile(
     r'"[A-Za-z_]{0,24}[Pp]rice[A-Za-z_]{0,16}"\s*:\s*("[^"]{0,20}"|\d+(?:\.\d+)?)'
@@ -87,9 +92,54 @@ async def _net_probe(context, site, keyword: str) -> tuple[int, list[str]]:
     return stats["json"], hits
 
 
+async def _probe_detail(context, site, url: str) -> int | None:
+    """打开一条商品详情页，把「能不能读出价、卡在哪一步」逐层打出来。"""
+    page = await context.new_page()
+    try:
+        await page.goto(url, wait_until="domcontentloaded", timeout=30000)
+        await page.wait_for_timeout(2200)
+
+        print(f"    最终 URL：{page.url}")
+        if page.url != url:
+            print("    ！被跳转了——多半是风控页 / 登录页 / 商品已下架")
+        body = " ".join((await page.inner_text("body")).split())
+        print(f"    页面开头：{body[:150]}")
+
+        hits = 0
+        for selector in site.detail_price_selectors:
+            try:
+                nodes = await page.query_selector_all(selector)
+            except Exception as exc:  # noqa: BLE001
+                print(f"    {selector} → 选择器报错 {exc}")
+                continue
+            if not nodes:
+                continue
+            hits += 1
+            text = ""
+            try:
+                text = (await nodes[0].inner_text()).strip()
+            except Exception:  # noqa: BLE001
+                text = ""
+            if not text:
+                text = (await nodes[0].get_attribute("content")) or ""
+            print(
+                f"    {selector} → {len(nodes)} 个，首个：{text[:50]!r} = {parse_price_cents(text)}"
+            )
+
+        if not hits:
+            raw = await page.evaluate("() => document.body.innerText.slice(0, 4000)")
+            print(f"    价格选择器全落空；正文含价格记号：{has_price_marker(raw or '')}")
+    finally:
+        await page.close()
+    return None
+
+
 async def main() -> int:
     parser = argparse.ArgumentParser(description="四平台查价诊断")
-    parser.add_argument("keyword", help="要查的关键词，如「塞尔达传说 王国之泪」")
+    parser.add_argument(
+        "keyword",
+        help="要查的关键词，如「塞尔达传说 王国之泪」；给它一条商品网址则进入详情页诊断",
+    )
     parser.add_argument("--headless", action="store_true", help="无头运行（看不到窗口）")
     parser.add_argument("--net", action="store_true", help="额外记录页面自己发出的接口响应")
     args = parser.parse_args()
@@ -110,6 +160,25 @@ async def main() -> int:
             viewport={"width": 1440, "height": 900},
         )
         try:
+            platform = detect_platform(args.keyword)
+            if platform and args.keyword.startswith("http"):
+                site = next(s for s in SITES if s.platform == platform)
+                print(f"\n=== {platform} 详情页诊断")
+                await _probe_detail(context, site, args.keyword)
+                price = await collector._item_price(  # noqa: SLF001
+                    context, site, args.keyword, ""
+                )
+                print(f"\n  采集器判定价格：{price}")
+                if site.platform in collector.rate_limited:
+                    print("  归类：被限流（等几分钟再试）")
+                elif site.platform in collector.refused:
+                    print("  归类：拒绝自动化（只能手动录）")
+                elif site.platform in collector.needs_login:
+                    print("  归类：详情页要求登录")
+                elif price is None:
+                    print("  归类：页面打开了但没读到价格——选择器要按上面的结构调")
+                return 0
+
             for site in SITES:
                 logged = await collector._is_logged_in(context, site)  # noqa: SLF001
                 print(f"\n=== {site.platform} 登录态：{'有' if logged else '无'}")

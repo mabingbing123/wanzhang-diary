@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from ..collectors import BaseCollector, CollectorBlocked, PublicPageCollector
 from ..config import settings
-from ..repositories import GameRepository, QuoteRepository
+from ..repositories import GameLinkRepository, GameRepository, QuoteRepository
 from ..schemas import CrawlResult
 
 logger = logging.getLogger(__name__)
@@ -27,10 +27,12 @@ class CrawlService:
         games: GameRepository,
         quotes: QuoteRepository,
         collector: BaseCollector | None = None,
+        links: GameLinkRepository | None = None,
     ) -> None:
         self._session = session
         self._games = games
         self._quotes = quotes
+        self._links = links
         self._collector = collector or PublicPageCollector()
 
     async def crawl_watchlist(self) -> CrawlResult:
@@ -55,6 +57,12 @@ class CrawlService:
                 errors=["未配置公开页面采集站点（SITE_REGISTRY 为空）"],
             )
 
+        # 一次拿全量链接：绑了链接的平台走商品详情页，比搜索页稳得多
+        link_map: dict[int, dict[str, str]] = {}
+        if self._links is not None:
+            link_map = await self._links.links_by_game()
+        linked = sum(len(v) for v in link_map.values())
+
         collected = 0
         blocked = 0
         errors: list[str] = []
@@ -68,7 +76,9 @@ class CrawlService:
         try:
             for game in batch:
                 try:
-                    quotes = await self._collector.collect(game.name)
+                    quotes = await self._collector.collect(
+                        game.name, links=link_map.get(game.id, {})
+                    )
                 except CollectorBlocked as exc:
                     # 遇验证码 / 登录墙：立即停止该站点，绝不尝试绕过
                     blocked += 1
@@ -118,6 +128,8 @@ class CrawlService:
             refused,
             rate_limited,
         )
+        from_links = int(getattr(self._collector, "from_links", 0) or 0)
+        logger.info("其中 %d 条来自绑定的商品链接（本轮共 %d 条链接待查）", from_links, linked)
         return CrawlResult(
             games=len(batch),
             collected=collected,
@@ -126,4 +138,6 @@ class CrawlService:
             needs_login=needs_login,
             refused=refused,
             rate_limited=rate_limited,
+            linked=linked,
+            from_links=from_links,
         )

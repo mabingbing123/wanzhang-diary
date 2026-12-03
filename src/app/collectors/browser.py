@@ -22,6 +22,7 @@ import asyncio
 import importlib.util
 import re
 import urllib.parse
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 from ..config import PROJECT_ROOT, settings
@@ -64,6 +65,14 @@ class SiteSpec:
     search_url: str
     card_selectors: tuple[str, ...]
     price_selectors: tuple[str, ...] = ()
+    # 商品详情页的价格选择器。绑了链接时走这条路，比搜索页稳得多。
+    detail_price_selectors: tuple[str, ...] = ()
+    # 详情页的标题位置（用来核对「绑的是不是这件东西」）
+    detail_title_selectors: tuple[str, ...] = (
+        'meta[property="og:title"]',
+        "title",
+        "h1",
+    )
     # 登录态判定：任一 (域名, cookie 名) 存在，就认为这个站已登录
     login_cookies: tuple[tuple[str, str], ...] = ()
     block_markers: tuple[str, ...] = (
@@ -84,14 +93,28 @@ class SiteSpec:
         "系统繁忙",
         "拒绝访问",
     )
-    # 只是被限流（同一 IP / 同一账号短时间搜太多次）。等几分钟就好，
+    # 只是被限流（同一 IP / 同一账号短时间访太多次）。等几分钟就好，
     # 和「拒绝自动化」不是一回事，别让用户以为这家彻底没救。
+    # 京东的频控页长这样：跳 ``pc-frequent-pro.pf.jd.com/?reason=403``，
+    # 正文「暂时无法展示该商品的信息，请稍后重试」——它同样走这里。
     limit_markers: tuple[str, ...] = (
         "访问频繁",
         "访问过于频繁",
         "操作太频繁",
+        "频繁",
         "无法搜索",
+        "暂时无法展示",
         "请稍后再试",
+        "请稍后重试",
+        "频控",
+    )
+    # 详情页的登录墙比搜索页窄得多：详情页到处是「扫码登录」浮层，
+    # 用搜索那套宽 marker 会把正常商品页误判成未登录，所以单独一套。
+    detail_block_markers: tuple[str, ...] = (
+        "请登录后查看",
+        "登录后查看价格",
+        "验证码",
+        "安全验证",
     )
     max_items: int = 6
 
@@ -113,6 +136,16 @@ SITES: tuple[SiteSpec, ...] = (
             '[class*="Price--priceText"]',
             ".price",
         ),
+        detail_price_selectors=(
+            '[class*="Price--priceText"]',
+            '[class*="priceText"]',
+            '[class*="highlightPrice"]',
+            '[class*="tm-price"]',
+            "#J_StrPriceModBox .tm-price",
+            "#J_StrPrice",
+            '[itemprop="price"]',
+            ".tm-price",
+        ),
         login_cookies=((".taobao.com", "cookie2"), (".taobao.com", "_tb_token_")),
     ),
     SiteSpec(
@@ -128,6 +161,14 @@ SITES: tuple[SiteSpec, ...] = (
             ".p-price",
             '[class*="price"]',
         ),
+        detail_price_selectors=(
+            ".summary-price .p-price .price",
+            ".p-price .price",
+            "#jd-price",
+            ".J-p-100012043978",  # 京东详情页价格块常见前缀，取不到会自动降级
+            '[itemprop="price"]',
+            ".price",
+        ),
         login_cookies=((".jd.com", "thor"), (".jd.com", "pt_key")),
     ),
     SiteSpec(
@@ -141,6 +182,11 @@ SITES: tuple[SiteSpec, ...] = (
         price_selectors=(
             '[class*="goods-price"]',
             '[class*="price"]',
+        ),
+        detail_price_selectors=(
+            '[class*="goods-price"]',
+            '[class*="price"]',
+            '[itemprop="price"]',
         ),
         login_cookies=((".yangkeduo.com", "PDDAccessToken"), (".pinduoduo.com", "PDDAccessToken")),
     ),
@@ -157,12 +203,28 @@ SITES: tuple[SiteSpec, ...] = (
             '[class*="price"]',
             '[class*="Price"]',
         ),
+        detail_price_selectors=(
+            '[class*="price"]',
+            '[class*="Price"]',
+            '[itemprop="price"]',
+        ),
         login_cookies=(
             (".goofish.com", "unb"),
             (".goofish.com", "cookie2"),
         ),
     ),
 )
+
+
+def enabled_sites() -> tuple[SiteSpec, ...]:
+    """按 ``settings.enabled_platforms`` 挑出这一轮要跑的站点。
+
+    为什么要过滤：现在只打通淘宝，另外三家（京东限流、拼多多服务端拒绝、
+    闲鱼登录墙）每件资产白等一轮，还会把「未登录 / 限流」刷满状态条，
+    把真正要看的淘宝结果埋掉。关掉的平台连试都不试。
+    """
+    enabled = set(settings.enabled_platforms)
+    return tuple(site for site in SITES if site.platform in enabled)
 
 
 def has_price_marker(text: str) -> bool:
@@ -329,7 +391,8 @@ class BrowserCollector(BaseCollector):
     name = "browser"
 
     def __init__(self, sites: tuple[SiteSpec, ...] | None = None) -> None:
-        self.sites = sites if sites is not None else SITES
+        # 默认只跑配置里启用的平台（现在只有淘宝）
+        self.sites = sites if sites is not None else enabled_sites()
         # 本轮没登录 / 掉登录的站点，回报给上层提示「去登录一次」
         self.needs_login: set[str] = set()
         # 站点主动拒绝自动化（风控页），只能手动录
@@ -337,11 +400,11 @@ class BrowserCollector(BaseCollector):
         # 只是被限流（访问频繁），等几分钟还能查
         self.rate_limited: set[str] = set()
         self.logged: set[str] = set()
+        # 本轮有几条报价是从「绑定的商品链接」拿到的（区别于搜索）
+        self.from_links: int = 0
         self._pw = None
         self._context = None
         self._fatal: str | None = None
-        self._login_probed = False
-        self._any_logged = False
 
     # --- 生命周期 ---------------------------------------------------------
 
@@ -398,16 +461,21 @@ class BrowserCollector(BaseCollector):
 
     # --- 采集 -------------------------------------------------------------
 
-    async def collect(self, keyword: str) -> list[CollectedQuote]:
-        context = await self._ensure_context()
-        # 全量 cookie 只取一次，七个资产 × 四个站不用反复走浏览器 IPC
-        cookies = await context.cookies()
+    async def collect(
+        self, keyword: str, links: Mapping[str, str] | None = None
+    ) -> list[CollectedQuote]:
+        """查一件东西在各平台的价。
 
-        # 一个站都没登录时不必逐站打开页面（只会被弹到登录页），直接如实回报
-        if not self._any_logged_in(cookies):
-            for site in self.sites:
-                self.needs_login.add(site.platform)
-            return []
+        **绑了链接的平台走商品详情页，没绑的才退回搜索页。**
+
+        这是本采集器最关键的一处取舍：搜索页要对关键词做全文检索，风控最狠
+        （京东「访问频繁」、淘宝「亲，请登录」、拼多多「系统繁忙」），
+        而商品详情页只是打开一个商品的页面，风控宽松得多，且**不需要登录态**。
+        """
+        context = await self._ensure_context()
+        # 全量 cookie 只取一次，多件资产 × 四个站不用反复走浏览器 IPC
+        cookies = await context.cookies()
+        links = links or {}
 
         results: list[CollectedQuote] = []
 
@@ -415,6 +483,25 @@ class BrowserCollector(BaseCollector):
             # 已经被风控挡过 / 已被限流的站，这一轮里不再试，省下每件资产一次的等待
             if site.platform in self.refused or site.platform in self.rate_limited:
                 continue
+
+            url = links.get(site.platform)
+            if url:
+                # 详情页不需要登录，所以这里不判 cookie——这正是绑链接的价值：
+                # 没登录也能查到这一件东西的价。
+                price = await self._item_price(context, site, url, keyword)
+                if price is not None:
+                    results.append(
+                        CollectedQuote(
+                            merchant=site.platform,
+                            price=price,
+                            source=f"link:{site.platform}",
+                        )
+                    )
+                    self.from_links += 1
+                await asyncio.sleep(settings.browser_site_delay)
+                continue
+
+            # 没绑链接 → 只能靠关键词搜索，而搜索必须登录
             if not cookie_marks_login(cookies, site):
                 self.needs_login.add(site.platform)
                 continue
@@ -434,12 +521,74 @@ class BrowserCollector(BaseCollector):
 
         return results
 
-    def _any_logged_in(self, cookies: list[dict]) -> bool:
-        """第一轮落盘前先看一眼：一个站都没登录就整轮短路。"""
-        if not self._login_probed:
-            self._any_logged = any(cookie_marks_login(cookies, s) for s in self.sites)
-            self._login_probed = True
-        return self._any_logged
+    async def _item_price(self, context, site: SiteSpec, url: str, keyword: str) -> int | None:
+        """打开一条商品详情页，读出它的价格。
+
+        三层取法：站点已知的价格选择器 → ``itemprop`` / ``content`` 属性 →
+        页面最靠前的带价文本（详情页主价总在文档开头，推荐位在下面）。
+        """
+        page = await context.new_page()
+        try:
+            await page.goto(url, wait_until="domcontentloaded", timeout=25000)
+            await page.wait_for_timeout(1500)
+
+            body = (await page.inner_text("body"))[:4000]
+            # 顺序有讲究：先判限流（最常见），再判拒绝，最后才判登录墙
+            if any(marker in body for marker in site.limit_markers):
+                self.rate_limited.add(site.platform)
+                return None
+            if any(marker in body for marker in site.refuse_markers):
+                self.refused.add(site.platform)
+                return None
+            if any(marker in body for marker in site.detail_block_markers):
+                # 详情页弹登录：确实要求登录才能看价。标成待登录，但不算拒绝
+                self.needs_login.add(site.platform)
+                return None
+
+            price = await self._price_by_selectors(page, site.detail_price_selectors)
+            if price is not None:
+                return price
+
+            raw = await page.evaluate(_FALLBACK_JS)
+            texts = [t for t in raw if isinstance(t, str)] if isinstance(raw, list) else []
+            # 优先取标题含这件东西的块（避开「猜你喜欢」里的别的商品），
+            # 一条都没匹配上才退回「前几条非噪声文本」——详情页第一条基本就是主价。
+            pool = [t for t in texts if match_keyword(t, keyword)]
+            if not pool:
+                pool = [t for t in texts if not is_noise(t)]
+            for text in pool[:3]:
+                cents = parse_price_cents(text)
+                if cents is not None:
+                    return cents
+            return None
+        except Exception:  # noqa: BLE001  单站失败不影响其他站
+            return None
+        finally:
+            await page.close()
+
+    async def _price_by_selectors(self, page, selectors: tuple[str, ...]) -> int | None:
+        """按价格选择器逐个试，返回第一个解析得出的价格（分）。"""
+        for selector in selectors:
+            try:
+                nodes = await page.query_selector_all(selector)
+            except Exception:  # noqa: BLE001
+                continue
+            for node in nodes[:4]:
+                text = ""
+                try:
+                    text = (await node.inner_text()).strip()
+                except Exception:  # noqa: BLE001
+                    text = ""
+                if not text:
+                    # <meta itemprop="price" content="285.00"> 这类，价格在属性里
+                    try:
+                        text = (await node.get_attribute("content")) or ""
+                    except Exception:  # noqa: BLE001
+                        text = ""
+                cents = parse_price_cents(text)
+                if cents is not None:
+                    return cents
+        return None
 
     async def _card_texts(self, context, site: SiteSpec, keyword: str) -> list[str]:
         """打开搜索页，把首屏商品卡片的文本抓出来。

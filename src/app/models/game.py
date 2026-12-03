@@ -13,6 +13,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from ..db.base import Base
 
 if TYPE_CHECKING:
+    from .link import GameLink
     from .quote import Quote
 
 
@@ -54,5 +55,9 @@ class Game(Base):
     # 报价集合默认不加载：异步会话下隐式懒加载会抛 MissingGreenlet，
     # 需要时请显式 selectinload，或直接查 QuoteRepository。
     quotes: Mapped[list["Quote"]] = relationship(
+        back_populates="game", lazy="raise", passive_deletes=True
+    )
+    # 各平台的商品链接，理由同 quotes：异步会话下不允许隐式懒加载
+    links: Mapped[list["GameLink"]] = relationship(
         back_populates="game", lazy="raise", passive_deletes=True
     )

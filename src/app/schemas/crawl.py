@@ -21,3 +21,5 @@ class CrawlResult(BaseModel):
     rate_limited: list[str] = Field(
         default_factory=list, description="被限流的平台（访问频繁，等几分钟再查就行）"
     )
+    linked: int = Field(default=0, description="本轮里「有绑定链接的资产 × 平台」的查询次数")
+    from_links: int = Field(default=0, description="其中真正从商品详情页取到价的条数")

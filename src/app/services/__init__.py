@@ -9,6 +9,7 @@ from .board_service import BoardService
 from .browser_setup import launch_login_window
 from .crawl_service import CrawlService
 from .import_service import ImportService
+from .link_service import LinkService
 from .refresh_service import RefreshService, last_check_text
 from .title_resolver import ResolveOutcome, TitleResolver
 
@@ -17,6 +18,7 @@ __all__ = [
     "BoardService",
     "CrawlService",
     "ImportService",
+    "LinkService",
     "RefreshService",
     "ResolveOutcome",
     "TitleResolver",

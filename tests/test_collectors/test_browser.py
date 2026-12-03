@@ -168,3 +168,56 @@ async def test_logged_in_returns_lowest_quote() -> None:
     assert quotes == [
         CollectedQuote(merchant="淘宝", price=25500, source="browser:淘宝"),
     ]
+
+
+class _LinkCollector(BrowserCollector):
+    """假装已绑链接：详情页取价走 _item_price，搜索一律不该被调用。"""
+
+    def __init__(self, price: int | None) -> None:
+        super().__init__(sites=SITES[:1])
+        self._price = price
+        self.searched = 0
+        self.opened: list[str] = []
+
+    async def _ensure_context(self):  # type: ignore[override]
+        # 故意给空 cookie：证明「绑了链接就不需要登录」
+        return _FakeContext([])
+
+    async def _item_price(self, context, site, url, keyword):  # type: ignore[override]
+        self.opened.append(url)
+        return self._price
+
+    async def _card_texts(self, context, site, keyword):  # type: ignore[override]
+        self.searched += 1
+        return []
+
+
+async def test_link_wins_over_search_and_skips_login_check() -> None:
+    """绑了链接就走详情页——不检查登录态，也不去碰搜索页。
+
+    这是整个「绑链接」方案的核心收益：详情页不需要登录，搜索页才需要。
+    """
+    collector = _LinkCollector(price=25500)
+    quotes = await collector.collect(
+        "塞尔达传说 王国之泪", links={"淘宝": "https://item.taobao.com/item.htm?id=1"}
+    )
+
+    assert quotes == [CollectedQuote(merchant="淘宝", price=25500, source="link:淘宝")]
+    assert collector.opened == ["https://item.taobao.com/item.htm?id=1"]
+    assert collector.searched == 0
+    assert collector.needs_login == set()
+    assert collector.from_links == 1
+
+
+async def test_link_without_price_falls_back_to_nothing_not_search() -> None:
+    """绑了但这条链接读不到价：如实回报 0 条，不要再拿搜索去撞风控。"""
+    collector = _LinkCollector(price=None)
+    quotes = await collector.collect(
+        "塞尔达传说 王国之泪", links={"淘宝": "https://item.taobao.com/item.htm?id=1"}
+    )
+
+    assert quotes == []
+    assert collector.searched == 0
+    assert collector.from_links == 0
+    # 这套站点只配了淘宝，且淘宝走的是链接，所以不该冒出任何「去登录」提示
+    assert collector.needs_login == set()

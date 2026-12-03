@@ -18,6 +18,11 @@ os.environ["GPT_ENABLE_SCHEDULER"] = "false"
 os.environ["GPT_LOOKUP_ENABLED"] = "false"
 # 测试不拉真浏览器：浏览器采集器要 GUI 和登录态，用例里用假采集器替身
 os.environ["GPT_BROWSER_COLLECT"] = "false"
+# 站点之间的礼貌等待在测试里没意义，设 0 免得每个用例白等 1.2 秒
+os.environ["GPT_BROWSER_SITE_DELAY"] = "0"
+# 用例要覆盖四家平台的聚合 / 绑定逻辑，所以测试环境把白名单全开。
+# 线上默认只开淘宝（这条默认值由 tests/test_collectors/test_enabled_platforms.py 钉住）。
+os.environ["GPT_ENABLED_PLATFORMS"] = '["淘宝", "京东", "拼多多", "闲鱼"]'
 
 import pytest_asyncio  # noqa: E402
 from httpx import ASGITransport, AsyncClient  # noqa: E402

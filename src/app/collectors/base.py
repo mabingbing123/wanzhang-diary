@@ -9,6 +9,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 
@@ -27,11 +28,16 @@ class BaseCollector(ABC):
     name: str = "base"
 
     @abstractmethod
-    async def collect(self, keyword: str) -> list[CollectedQuote]:
-        """按关键词采集报价。
+    async def collect(
+        self, keyword: str, links: Mapping[str, str] | None = None
+    ) -> list[CollectedQuote]:
+        """采集一件东西在各平台的报价。
 
         Args:
-            keyword: 搜索关键词（通常是游戏名）。
+            keyword: 搜索关键词（通常是游戏名）；没有链接时才用得上。
+            links: ``{平台: 商品详情页 URL}``。给了链接就**只查这条链接**——
+                搜索页是风控最狠的地方（限流、登录墙、验证码），
+                商品详情页宽松得多，这也是唯一稳定的取价入口。
 
         Returns:
             CollectedQuote 列表；无结果返回空列表。

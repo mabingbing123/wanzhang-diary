@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.9.0"
+    version: str = "0.9.1"
     debug: bool = False
 
     # --- 服务监听 ---
@@ -51,7 +51,7 @@ class Settings(BaseSettings):
 
     # --- 打开页面自动查一轮行情 ---
     refresh_on_open: bool = Field(
-        default=True, description="打开看板就查一轮四平台价（没配采集源时只会空跑并如实提示）"
+        default=True, description="打开看板就查一轮启用平台的价（没配采集源时只会空跑并如实提示）"
     )
     refresh_cooldown_sec: int = Field(
         default=600, ge=0, le=86400, description="两轮之间的最小间隔（秒），0=不限制"
@@ -60,17 +60,17 @@ class Settings(BaseSettings):
     # --- 真实浏览器采集（用你自己的登录态查价）---
     browser_collect: bool = Field(
         default=True,
-        description="启用浏览器采集器：用 data/browser-profile 里的登录态查四平台价",
+        description="启用浏览器采集器：用 data/browser-profile 里的登录态查价",
     )
     browser_headless: bool = Field(
         default=False,
         description="无头模式。默认 False——无头更容易被判成机器人，出问题先看窗口里发生了什么",
     )
     browser_max_games: int = Field(
-        default=10, ge=1, le=50, description="单轮最多查几件资产（四平台 × N，别一次开太多）"
+        default=10, ge=1, le=50, description="单轮最多查几件资产（平台数 × N，别一次开太多）"
     )
     browser_site_delay: float = Field(
-        default=1.2, ge=0.0, le=30.0, description="同一件资产在四个站点之间的间隔（秒）"
+        default=1.2, ge=0.0, le=30.0, description="同一件资产在各站点之间的间隔（秒）"
     )
     browser_launch_timeout: float = Field(
         default=30.0, ge=5.0, le=120.0, description="拉起浏览器的超时（秒），超时只让本轮失败"
@@ -93,16 +93,28 @@ class Settings(BaseSettings):
         default=3, ge=1, le=10, description="同时补全几条，别把公开库打疼"
     )
 
-    # --- 预置回收商（仅作前端下拉默认值，不限制实际录入） ---
-    default_merchants: list[str] = Field(default_factory=lambda: ["淘宝", "京东", "拼多多", "闲鱼"])
-
-    # --- 看板展示哪些平台 ---
-    # 白名单：只有这几个平台会出现在表格列里，老猎人 / 闪金电玩这类第三方回收商
-    # 即使库里有报价也不显示（数据不删，改这里就能恢复展示）。
-    board_platforms: list[str] = Field(
-        default_factory=lambda: ["淘宝", "京东", "拼多多", "闲鱼"],
-        description="看板展示的平台（按此顺序成列），其余商家只存不展示",
+    # --- 启用哪些平台（唯一开关）---
+    # 采集站点、绑链接、看板列、录价下拉全部看这一项，别再分散配置。
+    # 现阶段只打通淘宝：其余三家即使库里有历史报价也不展示（数据不删）。
+    # 淘宝跑顺之后要开京东，把名字加回数组即可，改完重启服务生效。
+    enabled_platforms: list[str] = Field(
+        default_factory=lambda: ["淘宝"],
+        description="启用的平台（按此顺序成列）；不在列表里的平台不采集、不能绑链接、不展示",
     )
+
+    @property
+    def board_platforms(self) -> list[str]:
+        """看板成列的平台 = 启用平台。
+
+        老猎人 / 闪金电玩这类第三方回收商不在这里，所以即使库里有报价也不成列
+        （数据不删，只影响展示）。
+        """
+        return list(self.enabled_platforms)
+
+    @property
+    def default_merchants(self) -> list[str]:
+        """录价下拉的选项：跟着启用平台走，下拉里不会冒出已关闭的平台。"""
+        return list(self.enabled_platforms)
 
     @property
     def database_url(self) -> str:
