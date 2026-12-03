@@ -1,0 +1,77 @@
+"""应用配置。
+
+用 pydantic-settings 统一管理，优先级：环境变量 > .env > 代码默认值。
+环境变量统一带 ``GPT_`` 前缀（如 ``GPT_PORT=9000``），与 .env 文件保持同一套命名。
+
+金额字段一律以「分」为单位存储（int），展示时再转元，避免浮点误差。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+from pathlib import Path
+
+from pydantic import Field
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# src/app/config.py -> parents[0]=app, parents[1]=src, parents[2]=项目根
+PROJECT_ROOT = Path(__file__).resolve().parents[2]
+DATA_DIR = PROJECT_ROOT / "data"
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+
+
+class Settings(BaseSettings):
+    """全局配置对象。"""
+
+    model_config = SettingsConfigDict(
+        env_file=str(PROJECT_ROOT / ".env"),
+        env_file_encoding="utf-8",
+        env_prefix="GPT_",
+        extra="ignore",
+    )
+
+    # --- 应用信息 ---
+    app_name: str = "玩账日记 · 游戏资产回收价看板"
+    version: str = "0.2.0"
+    debug: bool = False
+
+    # --- 服务监听 ---
+    host: str = "127.0.0.1"
+    port: int = Field(default=8000, ge=1, le=65535)
+
+    # --- 数据存储 ---
+    db_path: Path = DATA_DIR / "tracker.db"
+
+    # --- 定时采集 ---
+    enable_scheduler: bool = True
+    daily_hour: int = Field(default=9, ge=0, le=23)
+    daily_minute: int = Field(default=0, ge=0, le=59)
+    crawl_min_delay: float = Field(default=3.0, ge=0.0)
+    crawl_max_delay: float = Field(default=8.0, ge=0.0)
+
+    # --- 价格时效阈值（天） ---
+    fresh_days: int = Field(default=3, ge=0)
+    stale_days: int = Field(default=14, ge=0)
+
+    # --- 预置回收商（仅作前端下拉默认值，不限制实际录入） ---
+    default_merchants: list[str] = Field(
+        default_factory=lambda: ["老猎人", "闪金电玩", "海螺电玩", "闲鱼", "淘宝"]
+    )
+
+    @property
+    def database_url(self) -> str:
+        """异步 SQLite 连接串（aiosqlite 驱动）。"""
+        return f"sqlite+aiosqlite:///{self.db_path.as_posix()}"
+
+    @property
+    def is_sqlite(self) -> bool:
+        return self.database_url.startswith("sqlite")
+
+
+@lru_cache(maxsize=1)
+def get_settings() -> Settings:
+    """返回配置单例（lru_cache 保证进程内只解析一次环境变量）。"""
+    return Settings()
+
+
+settings = get_settings()

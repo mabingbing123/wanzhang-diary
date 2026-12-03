@@ -1,0 +1,14 @@
+"""采集任务的结果模型。"""
+
+from __future__ import annotations
+
+from pydantic import BaseModel, Field
+
+
+class CrawlResult(BaseModel):
+    """一轮采集的统计结果。"""
+
+    games: int = Field(description="参与采集的资产数")
+    collected: int = Field(description="新增报价条数")
+    blocked: int = Field(description="被验证码 / 登录墙拦截的站点数")
+    errors: list[str] = Field(default_factory=list, description="错误明细（最多保留 20 条）")

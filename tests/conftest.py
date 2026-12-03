@@ -1,0 +1,58 @@
+"""pytest 全局配置。
+
+关键点：先把 ``GPT_DB_PATH`` 指向临时目录，再 import 应用模块——
+``settings`` 是模块级单例，只在首次 import 时读取环境变量。
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from collections.abc import AsyncIterator
+from pathlib import Path
+
+_TMP_DIR = Path(tempfile.mkdtemp(prefix="wanzhang-test-"))
+os.environ["GPT_DB_PATH"] = str(_TMP_DIR / "test.db")
+os.environ["GPT_ENABLE_SCHEDULER"] = "false"
+
+import pytest_asyncio  # noqa: E402
+from httpx import ASGITransport, AsyncClient  # noqa: E402
+
+from app.db.base import Base  # noqa: E402
+from app.db.session import get_engine, get_sessionmaker  # noqa: E402
+from app.main import create_app  # noqa: E402
+from app.repositories import GameRepository, QuoteRepository  # noqa: E402
+from app.services import AssetService, BoardService  # noqa: E402
+
+
+@pytest_asyncio.fixture(autouse=True)
+async def clean_db() -> AsyncIterator[None]:
+    """每个用例前后重建表，保证用例之间互不影响。"""
+    engine = get_engine()
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.drop_all)
+        await conn.run_sync(Base.metadata.create_all)
+    yield
+
+
+@pytest_asyncio.fixture
+async def client() -> AsyncIterator[AsyncClient]:
+    """直连 ASGI 的测试客户端（不启动 lifespan，因此不会起定时任务）。"""
+    app = create_app()
+    transport = ASGITransport(app=app)
+    async with AsyncClient(transport=transport, base_url="http://test") as http_client:
+        yield http_client
+
+
+@pytest_asyncio.fixture
+async def asset_service() -> AsyncIterator[AssetService]:
+    """service 层测试用：直接拿 session，不经 HTTP。"""
+    async with get_sessionmaker()() as session:
+        yield AssetService(session, GameRepository(session), QuoteRepository(session))
+
+
+@pytest_asyncio.fixture
+async def board_service() -> AsyncIterator[BoardService]:
+    """看板计算测试用。"""
+    async with get_sessionmaker()() as session:
+        yield BoardService(GameRepository(session), QuoteRepository(session))

@@ -1,0 +1,16 @@
+services:
+  app:
+    build: .
+    container_name: wanzhang-diary
+    ports:
+      - "8000:8000"
+    environment:
+      GPT_HOST: 0.0.0.0
+      GPT_PORT: 8000
+      GPT_DB_PATH: /app/data/tracker.db
+      GPT_DAILY_HOUR: 9
+      GPT_DAILY_MINUTE: 0
+    volumes:
+      # 数据库落在宿主机，容器重建也不丢账
+      - ./data:/app/data
+    restart: unless-stopped

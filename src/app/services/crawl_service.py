@@ -1,0 +1,90 @@
+"""采集编排：调用采集器拿到报价，再落库。
+
+采集器只负责「取数」，落库与错误聚合在这里做——
+单件资产失败不会中断整轮采集，失败原因会汇总返回。
+"""
+
+from __future__ import annotations
+
+import logging
+
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from ..collectors import BaseCollector, CollectorBlocked, PublicPageCollector
+from ..repositories import GameRepository, QuoteRepository
+from ..schemas import CrawlResult
+
+logger = logging.getLogger(__name__)
+
+
+class CrawlService:
+    """对「关注中」的资产执行一轮采集。"""
+
+    def __init__(
+        self,
+        session: AsyncSession,
+        games: GameRepository,
+        quotes: QuoteRepository,
+        collector: BaseCollector | None = None,
+    ) -> None:
+        self._session = session
+        self._games = games
+        self._quotes = quotes
+        self._collector = collector or PublicPageCollector()
+
+    async def crawl_watchlist(self) -> CrawlResult:
+        """采集所有 ``watch=1`` 的资产。
+
+        Returns:
+            ``CrawlResult``：参与数量、新增条数、被拦截站点数、错误明细。
+
+        Raises:
+            不向上抛异常：采集是后台任务，任何单点失败都只记录在 ``errors`` 里。
+        """
+        games = await self._games.list_watched()
+
+        # 未配置任何采集站点时直接短路，避免无意义的浏览器启动
+        sites = getattr(self._collector, "sites", None)
+        if sites is not None and not sites:
+            logger.info("未配置公开页面采集站点，跳过采集")
+            return CrawlResult(
+                games=len(games),
+                collected=0,
+                blocked=0,
+                errors=["未配置公开页面采集站点（SITE_REGISTRY 为空）"],
+            )
+
+        collected = 0
+        blocked = 0
+        errors: list[str] = []
+
+        for game in games:
+            try:
+                quotes = await self._collector.collect(game.name)
+            except CollectorBlocked as exc:
+                # 遇验证码 / 登录墙：立即停止该站点，绝不尝试绕过
+                blocked += 1
+                errors.append(str(exc))
+                logger.warning("采集被阻断: %s", exc)
+                continue
+            except Exception as exc:  # noqa: BLE001  单件失败不影响整轮
+                errors.append(f"{game.name}: {exc}")
+                logger.exception("采集异常: %s", game.name)
+                continue
+
+            for quote in quotes:
+                await self._quotes.add(
+                    game_id=game.id,
+                    merchant=quote.merchant,
+                    price=quote.price,
+                    source=quote.source,
+                )
+                collected += 1
+
+        if collected:
+            await self._session.commit()
+
+        logger.info("采集完成: games=%d collected=%d blocked=%d", len(games), collected, blocked)
+        return CrawlResult(
+            games=len(games), collected=collected, blocked=blocked, errors=errors[:20]
+        )

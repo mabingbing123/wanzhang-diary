@@ -1,0 +1,475 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{{ app_name }}</title>
+<style>
+  :root{
+    --bg1:#f7efff;--bg2:#ffeef8;--bg3:#eef7ff;
+    --ink:#241b38;
+    --text:#2b2244;
+    --dim:#7a6d95;
+    --pink:#ff2e93;
+    --pink-d:#e6006f;
+    --violet:#a37cff;
+    --cyan:#3ddcff;
+    --lime:#c9ff3d;
+    --star:#ffd93d;
+    --card:#ffffff;
+    /* 国内习惯：盈利红 · 亏损绿 */
+    --up:#e6006f;
+    --down:#00915f;
+    --fresh:#00915f;
+    --normal:#c3b5dd;
+    --stale:#ef9c1d;
+    --mono:ui-monospace,"Cascadia Code","JetBrains Mono",Consolas,"Courier New",monospace;
+    --sh:5px 5px 0 var(--ink);
+    --sh-sm:3px 3px 0 var(--ink);
+  }
+  *{box-sizing:border-box}
+  html{-webkit-text-size-adjust:100%}
+  body{
+    margin:0;min-height:100vh;color:var(--text);font-size:14px;line-height:1.6;
+    font-family:"PingFang SC","Hiragino Sans GB","Microsoft YaHei",-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+    -webkit-font-smoothing:antialiased;
+    background:
+      radial-gradient(720px 520px at 10% -8%,rgba(255,46,147,.17),transparent 62%),
+      radial-gradient(760px 540px at 92% -10%,rgba(61,220,255,.20),transparent 64%),
+      linear-gradient(168deg,var(--bg1) 0%,var(--bg2) 46%,var(--bg3) 100%);
+    background-attachment:fixed;
+  }
+  /* 紫色网格 */
+  body::before{
+    content:"";position:fixed;inset:0;z-index:0;pointer-events:none;
+    background-image:
+      linear-gradient(rgba(163,124,255,.075) 1px,transparent 1px),
+      linear-gradient(90deg,rgba(163,124,255,.075) 1px,transparent 1px);
+    background-size:42px 42px;
+    -webkit-mask-image:linear-gradient(180deg,#000 0%,transparent 62%);
+    mask-image:linear-gradient(180deg,#000 0%,transparent 62%);
+  }
+  /* 漂浮四角星 */
+  .spark{position:fixed;z-index:0;pointer-events:none;
+    clip-path:polygon(50% 0,60% 40%,100% 50%,60% 60%,50% 100%,40% 60%,0 50%,40% 40%);
+    filter:drop-shadow(2px 2px 0 rgba(36,27,56,.28));
+    animation:tw 3.6s ease-in-out infinite}
+  .s1{width:32px;height:32px;left:4px;top:96px;background:var(--pink)}
+  .s2{width:18px;height:18px;right:6px;top:230px;background:var(--cyan);animation-delay:.8s}
+  .s3{width:24px;height:24px;right:8px;bottom:96px;background:var(--violet);animation-delay:1.6s}
+  .s4{width:15px;height:15px;left:8px;bottom:170px;background:#8fd400;animation-delay:2.3s}
+  @keyframes tw{0%,100%{transform:scale(1) rotate(0)}
+    50%{transform:scale(1.18) rotate(14deg)}}
+
+  .wrap{position:relative;z-index:1;max-width:1220px;margin:0 auto;padding:26px 20px 64px}
+
+  /* ---------- 顶栏 ---------- */
+  header{display:flex;align-items:center;justify-content:space-between;gap:16px;
+    margin-bottom:22px;flex-wrap:wrap;padding-bottom:16px;position:relative}
+  header::after{content:"";position:absolute;left:0;right:0;bottom:0;height:6px;border-radius:6px;
+    background:repeating-linear-gradient(45deg,var(--pink) 0 12px,var(--lime) 12px 24px,
+      var(--cyan) 24px 36px,var(--violet) 36px 48px);
+    box-shadow:0 3px 10px rgba(255,46,147,.25)}
+  .brand{display:flex;align-items:center;gap:14px}
+  .logo{width:44px;height:44px;flex:none;border:2.5px solid var(--ink);border-radius:12px;
+    background:#fff;box-shadow:var(--sh-sm);padding:5px;image-rendering:pixelated}
+  h1{margin:0;font-size:25px;font-weight:900;font-style:italic;letter-spacing:.02em;
+    line-height:1.2;transform:skewX(-5deg);color:var(--ink);
+    text-shadow:2px 2px 0 #ffb0d6,3.5px 3.5px 0 rgba(36,27,56,.14)}
+  .sub{margin-top:5px;font-size:10.5px;color:var(--dim);letter-spacing:.12em;
+    font-family:var(--mono);text-transform:uppercase}
+  .sub .hl{background:var(--lime);color:var(--ink);font-weight:700;
+    padding:1px 5px;border-radius:4px;letter-spacing:.06em}
+  .toolbar{display:flex;gap:10px;flex-wrap:wrap}
+
+  /* ---------- 按钮（硬阴影贴纸感） ---------- */
+  button{font:inherit;font-weight:700;cursor:pointer;color:var(--ink);
+    background:#fff;border:2px solid var(--ink);border-radius:11px;padding:9px 16px;
+    box-shadow:var(--sh-sm);transition:.12s ease}
+  button:hover{transform:translate(-1px,-1px);box-shadow:4px 4px 0 var(--ink);background:#fff5fb}
+  button:active{transform:translate(2px,2px);box-shadow:1px 1px 0 var(--ink)}
+  button.primary{background:var(--pink);color:#fff;border-color:var(--ink)}
+  button.primary:hover{background:#ff45a0}
+  button.mini{padding:5px 10px;font-size:12px;border-radius:8px;box-shadow:2px 2px 0 var(--ink)}
+  button.mini:hover{box-shadow:3px 3px 0 var(--ink)}
+  button:disabled{opacity:.5;cursor:not-allowed;transform:none;box-shadow:var(--sh-sm)}
+
+  /* ---------- 汇总卡 ---------- */
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:15px;margin-bottom:22px}
+  .card{position:relative;background:var(--card);border:2px solid var(--ink);
+    border-radius:16px;padding:15px 17px 14px;box-shadow:var(--sh);
+    transition:.15s ease;overflow:hidden}
+  .card:hover{transform:translate(-2px,-2px);box-shadow:7px 7px 0 var(--ink)}
+  .card::before{content:"";position:absolute;left:0;right:0;top:0;height:5px}
+  .c1::before{background:var(--pink)}
+  .c2::before{background:var(--cyan)}
+  .c3::before{background:var(--lime)}
+  .c4::before{background:var(--violet)}
+  .card-top{display:flex;align-items:center;justify-content:space-between;gap:8px}
+  .label{font-size:11px;font-weight:700;color:#6d5d8c;letter-spacing:.03em;white-space:nowrap}
+  .icb{width:26px;height:26px;border-radius:9px;border:2px solid var(--ink);
+    display:flex;align-items:center;justify-content:center;flex:none;box-shadow:2px 2px 0 var(--ink)}
+  .c1 .icb{background:#ffd3e8} .c2 .icb{background:#cdf3ff}
+  .c3 .icb{background:#e6ffb0} .c4 .icb{background:#e2d5ff}
+  .icb svg{width:14px;height:14px;color:var(--ink)}
+  .val{margin-top:9px;font-family:var(--mono);font-size:26px;font-weight:800;
+    letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums;color:var(--ink)}
+
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--dim)}
+
+  /* ---------- 表格 ---------- */
+  .tablewrap{background:var(--card);border:2px solid var(--ink);border-radius:18px;
+    box-shadow:var(--sh);overflow:hidden}
+  table{width:100%;border-collapse:separate;border-spacing:0}
+  th,td{padding:12px 13px;text-align:left;vertical-align:middle}
+  th{background:#efe2ff;border-bottom:2px solid var(--ink);
+    font-size:11px;font-weight:800;letter-spacing:.04em;color:#5b4a7a;white-space:nowrap}
+  td{border-bottom:1px solid #ece4f8}
+  tbody tr{transition:.14s}
+  tbody tr:hover{background:#fff4fb}
+  tbody tr:hover td:first-child{box-shadow:inset 4px 0 0 var(--pink)}
+  tr:last-child td{border-bottom:none}
+  .name{font-weight:800;color:#231a3a}
+  .cell-a{min-width:168px}
+  .plat{display:inline-block;white-space:nowrap;font-family:var(--mono);font-size:10px;
+    font-weight:700;letter-spacing:.04em;border:1.5px solid var(--ink);
+    border-radius:6px;padding:1px 6px;margin-left:8px;vertical-align:1.5px;color:var(--ink);
+    background:#eee6fa}
+  .p-ns{background:#ffd3e8}
+  .p-ns2{background:#e2d5ff}
+  .p-ps5,.p-ps4{background:#cdf3ff}
+  .cell-q{white-space:nowrap}
+  .q{font-family:var(--mono);font-weight:700;font-variant-numeric:tabular-nums;color:#2b2244}
+  .q.best{color:var(--pink-d)}
+  .n{font-family:var(--mono);font-variant-numeric:tabular-nums;font-weight:600;letter-spacing:-.01em}
+  strong.n{font-weight:800;color:var(--ink)}
+  .dot{display:inline-block;width:8px;height:8px;border-radius:50%;
+    margin-right:6px;vertical-align:1px;cursor:help;border:1.5px solid rgba(36,27,56,.5)}
+  .dot.fresh{background:var(--fresh)}
+  .dot.normal{background:var(--normal)}
+  .dot.stale{background:var(--stale)}
+  .dash{color:#cfc4e0}
+  .badge-best{display:inline-block;margin-left:5px;font-size:9.5px;font-weight:800;
+    padding:1px 5px;border-radius:5px;border:1.5px solid var(--ink);
+    background:var(--lime);color:var(--ink);line-height:1.5;vertical-align:1.5px}
+  .ops{white-space:nowrap}
+  .ops button{margin-right:4px}
+  .ops button:last-child{margin-right:0}
+  .empty{text-align:center;color:var(--dim);padding:52px 20px;font-size:13px;font-weight:600}
+  .empty svg{display:block;margin:0 auto 12px;width:52px;height:52px;opacity:.8}
+
+  /* ---------- 图例 ---------- */
+  .hint{margin-top:14px;font-size:11.5px;color:var(--dim);font-weight:600}
+  .hint .sep{color:#ddd0ee;margin:0 8px}
+
+  /* ---------- 弹窗 ---------- */
+  dialog{border:2.5px solid var(--ink);border-radius:20px;padding:0;
+    width:min(440px,92vw);color:var(--text);background:#fff;
+    box-shadow:8px 8px 0 var(--ink)}
+  dialog::backdrop{background:rgba(36,27,56,.34);-webkit-backdrop-filter:blur(3px);backdrop-filter:blur(3px)}
+  .dlg{padding:22px 24px 20px;position:relative}
+  .dlg::before{content:"";position:absolute;left:0;right:0;top:0;height:6px;border-radius:18px 18px 0 0;
+    background:repeating-linear-gradient(45deg,var(--pink) 0 10px,var(--lime) 10px 20px,var(--cyan) 20px 30px)}
+  .dlg h3{margin:6px 0 16px;font-size:16px;font-weight:900;font-style:italic;
+    transform:skewX(-4deg);color:#231a3a}
+  .dlg h3 span{color:var(--pink-d)}
+  .field{margin-bottom:13px}
+  .field label{display:block;font-size:11px;font-weight:800;color:#6d5d8c;
+    letter-spacing:.05em;margin-bottom:6px}
+  .field input,.field select{width:100%;padding:9px 11px;font:inherit;font-weight:600;
+    border-radius:10px;background:#faf7ff;border:2px solid #ddd0ee;color:var(--text);
+    transition:.14s}
+  .field input::placeholder{color:#b7a8d0;font-weight:500}
+  .field input:focus,.field select:focus{outline:none;border-color:var(--pink);
+    background:#fff5fb;box-shadow:0 0 0 3px rgba(255,46,147,.16)}
+  .field select option{background:#fff;color:var(--text)}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+  .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:18px}
+
+  @media(max-width:820px){
+    .cards{grid-template-columns:repeat(2,1fr)}
+    .tablewrap{overflow-x:auto}
+    table{min-width:820px}
+    h1{font-size:21px}
+    .wrap{padding:20px 14px 48px}
+    .spark{display:none}
+  }
+</style>
+</head>
+<body>
+<span class="spark s1"></span><span class="spark s2"></span>
+<span class="spark s3"></span><span class="spark s4"></span>
+
+{# 金额：分 → 元，整数省略 .00 #}
+{% macro money(cents) %}{{ ('%.2f'|format(cents/100))|replace('.00','') }}{% endmacro %}
+
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <svg class="logo" viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+        <rect x="3" y="1" width="10" height="14" fill="#ff2e93"/>
+        <rect x="4" y="2" width="8" height="5" fill="#ffffff"/>
+        <rect x="5" y="3" width="5" height="1" fill="#a37cff"/>
+        <rect x="5" y="5" width="3" height="1" fill="#3ddcff"/>
+        <rect x="4" y="9" width="8" height="4" fill="#c9ff3d"/>
+        <rect x="5" y="10" width="1" height="2" fill="#241b38"/>
+        <rect x="7" y="10" width="1" height="2" fill="#241b38"/>
+        <rect x="9" y="10" width="1" height="2" fill="#241b38"/>
+        <rect x="11" y="10" width="1" height="2" fill="#241b38"/>
+      </svg>
+      <div>
+        <h1>{{ app_name }}</h1>
+        <div class="sub"><span class="hl">Y2K EDITION</span> ／ 每天自动采集 · 金额单位 CNY</div>
+      </div>
+    </div>
+    <div class="toolbar">
+      <button class="primary" onclick="openAdd()">＋ 添加资产</button>
+      <button onclick="doCrawl()">立即采集</button>
+    </div>
+  </header>
+
+  <div class="cards">
+    <div class="card c1">
+      <div class="card-top">
+        <span class="label">总投入</span>
+        <span class="icb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+               stroke-linecap="round" stroke-linejoin="round"><rect x="2.5" y="6" width="19" height="13" rx="2.5"/><path d="M2.5 10.5h19"/></svg>
+        </span>
+      </div>
+      <div class="val">{{ money(board.summary.total_cost) }}</div>
+    </div>
+    <div class="card c2">
+      <div class="card-top">
+        <span class="label">最高回收总值</span>
+        <span class="icb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+               stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l5.5-5.5 3.5 3.5L21 6"/><path d="M15.5 6H21v5.5"/></svg>
+        </span>
+      </div>
+      <div class="val">{{ money(board.summary.total_best) }}</div>
+    </div>
+    <div class="card c3">
+      <div class="card-top">
+        <span class="label">总盈亏</span>
+        <span class="icb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+               stroke-linecap="round" stroke-linejoin="round"><path d="M12 2v20"/><path d="M17 7l-5-5-5 5"/><path d="M17 17l-5 5-5-5" opacity=".45"/></svg>
+        </span>
+      </div>
+      {% set tp = board.summary.total_profit %}
+      <div class="val {{ 'up' if tp>0 else ('down' if tp<0 else 'flat') }}">
+        {{ '+' if tp>0 else '' }}{{ money(tp) }}
+      </div>
+    </div>
+    <div class="card c4">
+      <div class="card-top">
+        <span class="label">待刷新 &gt;14天</span>
+        <span class="icb">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"
+               stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 7.5V12l3 2"/></svg>
+        </span>
+      </div>
+      <div class="val">{{ board.summary.stale_count }}</div>
+    </div>
+  </div>
+
+  <div class="tablewrap">
+  <table>
+    <thead>
+      <tr>
+        <th>资产</th>
+        <th>成本</th>
+        {% for m in board.merchants %}<th>{{ m }}</th>{% endfor %}
+        <th>最高回收</th>
+        <th>盈亏</th>
+        <th>收益率</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% if board.rows %}
+      {% for r in board.rows %}
+      <tr>
+        <td class="cell-a">
+          <span class="name">{{ r.name }}</span>
+          {% if r.platform %}<span class="plat p-{{ r.platform|lower }}">{{ r.platform }}</span>{% endif %}
+        </td>
+        <td class="n">{{ money(r.cost_price) }}</td>
+        {% for m in board.merchants %}
+          {% set q = r.quotes.get(m) %}
+          <td class="cell-q">
+          {% if q %}
+            <span class="dot {{ q.freshness }}" title="{{ q.days }} 天前报价"></span><span class="q {{ 'best' if r.best_merchant == m }}">{{ money(q.price) }}</span>
+            {% if r.best_merchant == m %}<span class="badge-best">最高</span>{% endif %}
+          {% else %}<span class="dash">—</span>{% endif %}
+          </td>
+        {% endfor %}
+        <td class="cell-q">
+          {% if r.best_price is not none %}
+            <strong class="n">{{ money(r.best_price) }}</strong>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td class="cell-q">
+          {% if r.profit is not none %}
+            <span class="n {{ 'up' if r.profit>0 else ('down' if r.profit<0 else 'flat') }}">
+              {{ '+' if r.profit>0 else '' }}{{ money(r.profit) }}
+            </span>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td class="cell-q">
+          {% if r.profit_rate is not none %}
+            <span class="n {{ 'up' if r.profit_rate>0 else ('down' if r.profit_rate<0 else 'flat') }}">
+              {{ '+' if r.profit_rate>0 else '' }}{{ r.profit_rate }}%
+            </span>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td class="ops">
+          <button class="mini" onclick="openQuote({{ r.id }}, '{{ r.name }}')">录价</button>
+          <button class="mini" onclick="confirmUnchanged({{ r.id }})">没变</button>
+          <button class="mini" onclick="delGame({{ r.id }}, '{{ r.name }}')">删除</button>
+        </td>
+      </tr>
+      {% endfor %}
+    {% else %}
+      <tr><td colspan="{{ 7 + board.merchants|length }}" class="empty">
+        <svg viewBox="0 0 16 16" shape-rendering="crispEdges" aria-hidden="true">
+          <rect x="4" y="2" width="8" height="12" fill="#ffd3e8"/>
+          <rect x="5" y="3" width="6" height="4" fill="#ffffff"/>
+          <rect x="5" y="8" width="6" height="4" fill="#c9ff3d"/>
+          <rect x="6" y="9" width="1" height="1" fill="#241b38"/>
+          <rect x="8" y="9" width="1" height="1" fill="#241b38"/>
+          <rect x="6" y="11" width="4" height="1" fill="#241b38"/>
+        </svg>
+        还没有资产，点右上角「添加资产」开始建账
+      </td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+  </div>
+
+  <div class="hint">
+    时效：<span class="dot fresh"></span>≤3天新鲜
+    <span class="sep">/</span><span class="dot normal"></span>4–14天正常
+    <span class="sep">/</span><span class="dot stale"></span>&gt;14天可能过时
+    <span class="sep">/</span>点「没变」只刷新时间，不用重填价格
+  </div>
+</div>
+
+<!-- 添加资产 -->
+<dialog id="dlgAdd">
+  <div class="dlg">
+    <h3>添加资产</h3>
+    <div class="field"><label>名称</label><input id="a_name" placeholder="如：塞尔达传说 王国之泪" /></div>
+    <div class="row2">
+      <div class="field"><label>平台</label>
+        <select id="a_platform">
+          <option value="">未指定</option>
+          <option>NS</option><option>NS2</option><option>PS5</option><option>PS4</option>
+          <option>其他</option>
+        </select>
+      </div>
+      <div class="field"><label>类别</label>
+        <select id="a_category">
+          <option value="cartridge">卡带</option>
+          <option value="console">主机</option>
+          <option value="device">数码设备</option>
+        </select>
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>成本（元）</label><input id="a_cost" type="number" step="0.01" value="0" /></div>
+      <div class="field"><label>购买日期（可选）</label><input id="a_date" type="date" /></div>
+    </div>
+    <div class="actions">
+      <button onclick="dlgAdd.close()">取消</button>
+      <button class="primary" onclick="submitAdd()">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 录入报价 -->
+<dialog id="dlgQuote">
+  <div class="dlg">
+    <h3>录入回收价 · <span id="q_title"></span></h3>
+    <div class="field"><label>回收商</label>
+      <select id="q_merchant">
+        {% for m in merchants %}<option>{{ m }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>回收价（元）</label><input id="q_price" type="number" step="0.01" /></div>
+    <div class="actions">
+      <button onclick="dlgQuote.close()">取消</button>
+      <button class="primary" onclick="submitQuote()">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const dlgAdd = document.getElementById('dlgAdd');
+const dlgQuote = document.getElementById('dlgQuote');
+let quoteGameId = null;
+
+function openAdd(){ dlgAdd.showModal(); }
+
+async function submitAdd(){
+  const name = document.getElementById('a_name').value.trim();
+  if(!name){ alert('请填写名称'); return; }
+  const body = {
+    name,
+    platform: document.getElementById('a_platform').value,
+    category: document.getElementById('a_category').value,
+    cost_price: Math.round(parseFloat(document.getElementById('a_cost').value||'0')*100),
+    purchase_date: document.getElementById('a_date').value || null,
+    watch: 1,
+  };
+  const r = await fetch('/api/v1/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){ location.reload(); } else { alert('保存失败'); }
+}
+
+function openQuote(id, name){
+  quoteGameId = id;
+  document.getElementById('q_title').textContent = name;
+  document.getElementById('q_price').value = '';
+  dlgQuote.showModal();
+}
+
+async function submitQuote(){
+  const price = parseFloat(document.getElementById('q_price').value||'0');
+  if(!(price>0)){ alert('请输入有效价格'); return; }
+  const body = {
+    merchant: document.getElementById('q_merchant').value,
+    price: Math.round(price*100),
+  };
+  const r = await fetch(`/api/v1/games/${quoteGameId}/quotes`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){ location.reload(); } else { alert('保存失败'); }
+}
+
+async function confirmUnchanged(id){
+  const r = await fetch(`/api/v1/games/${id}/confirm`,{method:'POST'});
+  if(r.ok){ location.reload(); } else { alert('操作失败'); }
+}
+
+async function delGame(id, name){
+  if(!confirm(`确定删除「${name}」及其所有报价？`)) return;
+  const r = await fetch(`/api/v1/games/${id}`,{method:'DELETE'});
+  if(r.ok){ location.reload(); } else { alert('删除失败'); }
+}
+
+async function doCrawl(){
+  const btn = event.target; btn.disabled = true; btn.textContent = '采集中…';
+  try{
+    const r = await fetch('/api/v1/crawl',{method:'POST'});
+    const d = await r.json();
+    let msg = `采集完成：${d.games} 个资产，新增 ${d.collected} 条报价`;
+    if(d.blocked) msg += `，\n${d.blocked} 个被验证码/登录墙拦截（请手动录入）`;
+    if(d.errors && d.errors.length) msg += `\n\n详细信息：\n` + d.errors.join('\n');
+    if(!d.collected && !d.blocked) msg += `\n\n提示：当前未配置任何公开页面采集站点，请在 collectors/public_page.py 的 SITE_REGISTRY 中配置。`;
+    alert(msg);
+    location.reload();
+  }catch(e){ alert('采集失败：'+e); }
+  finally{ btn.disabled=false; btn.textContent='立即采集'; }
+}
+</script>
+</body>
+</html>

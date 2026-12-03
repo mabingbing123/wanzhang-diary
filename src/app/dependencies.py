@@ -1,0 +1,41 @@
+"""FastAPI 依赖注入。
+
+所有 service 都在这里组装，路由函数只声明「我需要哪个 service」，
+不关心 session / repository 怎么来的——方便测试时整体替换。
+"""
+
+from __future__ import annotations
+
+from collections.abc import AsyncIterator
+
+from fastapi import Depends
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from .db.session import get_sessionmaker
+from .repositories import GameRepository, QuoteRepository
+from .services import AssetService, BoardService, CrawlService
+
+
+async def get_session() -> AsyncIterator[AsyncSession]:
+    """每个请求一个会话；异常时回滚，退出时自动关闭。"""
+    async with get_sessionmaker()() as session:
+        try:
+            yield session
+        except Exception:
+            await session.rollback()
+            raise
+
+
+def get_asset_service(session: AsyncSession = Depends(get_session)) -> AssetService:
+    """资产写操作服务。"""
+    return AssetService(session, GameRepository(session), QuoteRepository(session))
+
+
+def get_board_service(session: AsyncSession = Depends(get_session)) -> BoardService:
+    """看板只读服务。"""
+    return BoardService(GameRepository(session), QuoteRepository(session))
+
+
+def get_crawl_service(session: AsyncSession = Depends(get_session)) -> CrawlService:
+    """采集编排服务。"""
+    return CrawlService(session, GameRepository(session), QuoteRepository(session))
