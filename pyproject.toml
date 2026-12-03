@@ -1,6 +1,6 @@
 [project]
 name = "wanzhang-diary"
-version = "0.4.0"
+version = "0.5.0"
 description = "玩账日记 · 记录游戏卡带/主机买入成本，对比各平台回收价算盈亏的本地看板"
 readme = "README.md"
 requires-python = ">=3.10"

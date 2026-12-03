@@ -32,7 +32,7 @@ class Settings(BaseSettings):
 
     # --- 应用信息 ---
     app_name: str = "玩账日记 · 游戏资产回收价看板"
-    version: str = "0.4.0"
+    version: str = "0.5.0"
     debug: bool = False
 
     # --- 服务监听 ---

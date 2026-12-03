@@ -91,6 +91,47 @@ async def test_analyze_marks_duplicate(client, fake_ocr: FakeEngine) -> None:
     assert data["kept_count"] == 0
 
 
+async def test_analyze_series_name_is_not_duplicate(
+    client, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """识别成系列名时不该判为重复。
+
+    库里写的是「塞尔达传说 王国之泪」，截图被截断后只能认出系列名
+    「塞尔达传说」。这是另一作，不是重复——判成重复会让人以为记过账而漏记。
+    """
+    engine = FakeEngine(
+        OcrResult(
+            lines=(
+                _line("任天堂 游戏卡带NS塞尔", 250, 630, 700, 670),
+                _line("¥313.00", 810, 626, 962, 666),
+            ),
+            width=1000,
+            height=1000,
+            engine="fake-engine",
+        )
+    )
+    monkeypatch.setattr(import_service_module, "get_engine", lambda: engine)
+
+    await client.post(
+        "/api/v1/games",
+        json={
+            "name": "塞尔达传说 王国之泪",
+            "platform": "NS",
+            "category": "cartridge",
+            "cost_price": 31300,
+        },
+    )
+
+    resp = await client.post(
+        "/api/v1/imports/analyze?online=false",
+        files={"file": ("shot.jpg", b"fake-bytes", "image/jpeg")},
+    )
+    data = resp.json()
+    game = data["items"][0]
+    assert game["duplicate"] is False
+    assert game["keep"] is True
+
+
 async def test_analyze_offline_switch(client, fake_ocr: FakeEngine) -> None:
     """`online=false` 时服务端完全离线，只靠本地别名表。"""
     resp = await client.post(

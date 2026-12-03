@@ -42,13 +42,17 @@ def _looks_existing(key: str, existing: set[str]) -> bool:
 
     截图里的标题往往带一堆后缀（"红色沙漠 港版首发 Day One Edit"），
     跟库里手写的"红色沙漠"做全等比对会漏判，所以用包含关系兜一层。
-    宁可多提示一句「可能重复」，也不要悄悄建两条一样的账。
+
+    只认「库里的名字是识别名的前缀/子串」这一种方向：识别得更长，说明
+    多半是同一件东西带了后缀。反过来（识别名比库里短）不认——名称规范
+    化之后「塞尔达传说 王国之泪」会被识别成系列名「塞尔达传说」，那是
+    另一作，不是重复；误判成重复会让人以为记过账，结果漏记。
     """
     if key in existing:
         return True
     if len(key) < 3:
         return False
-    return any(len(item) >= 3 and (item in key or key in item) for item in existing)
+    return any(len(item) >= 3 and item in key for item in existing)
 
 
 def _recognize(image: bytes) -> tuple[OcrResult, list]:
