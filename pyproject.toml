@@ -1,0 +1,26 @@
+[project]
+name = "wanzhang-diary"
+version = "0.1.0"
+description = "玩账日记 · 记录游戏卡带/主机买入成本，对比各平台回收价算盈亏的本地看板"
+requires-python = ">=3.10"
+dependencies = [
+    "fastapi>=0.110",
+    "uvicorn[standard]>=0.27",
+    "jinja2>=3.1",
+    "apscheduler>=3.10",
+    "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+# 可选：公开页面采集器需要 Playwright（需额外下载浏览器内核）
+crawl = ["playwright>=1.40"]
+
+[project.urls]
+Homepage = "https://github.com/80465804/wanzhang-diary"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]

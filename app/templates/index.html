@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>{{ app_name }}</title>
+<style>
+  :root{
+    --bg:#f6f6f3; --card:#ffffff; --text:#2c2c2a; --muted:#6b6b66;
+    --border:#e6e5df; --up:#c0392b; --down:#2e8b57; --flat:#6b6b66;
+    --fresh:#2e8b57; --normal:#9a9a92; --stale:#c98a1a;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+    font-size:14px;line-height:1.6}
+  .wrap{max-width:1180px;margin:0 auto;padding:24px 20px 60px}
+  header{display:flex;align-items:baseline;justify-content:space-between;gap:12px;margin-bottom:18px;flex-wrap:wrap}
+  h1{font-size:20px;font-weight:600;margin:0}
+  .sub{color:var(--muted);font-size:13px}
+  .cards{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:18px}
+  .card{background:var(--card);border:1px solid var(--border);border-radius:12px;padding:14px 16px}
+  .card .label{color:var(--muted);font-size:12px;margin-bottom:4px}
+  .card .val{font-size:22px;font-weight:600}
+  .up{color:var(--up)} .down{color:var(--down)} .flat{color:var(--flat)}
+  .toolbar{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
+  button{font:inherit;border:1px solid var(--border);background:#fff;color:var(--text);
+    border-radius:9px;padding:8px 14px;cursor:pointer;transition:.15s}
+  button:hover{border-color:#c9c9c0;background:#faf9f6}
+  button.primary{background:#2c2c2a;color:#fff;border-color:#2c2c2a}
+  button.primary:hover{background:#1f1f1d}
+  button.mini{padding:4px 9px;font-size:12px;border-radius:7px}
+  table{width:100%;border-collapse:collapse;background:var(--card);
+    border:1px solid var(--border);border-radius:12px;overflow:hidden}
+  th,td{padding:11px 12px;text-align:left;border-bottom:1px solid var(--border);vertical-align:top}
+  th{background:#faf9f6;font-weight:500;font-size:12px;color:var(--muted);white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  tr:hover td{background:#fcfcfa}
+  .name{font-weight:500}
+  .plat{display:inline-block;font-size:11px;color:var(--muted);background:#f0efe9;
+    border-radius:5px;padding:1px 6px;margin-left:6px}
+  .q{font-weight:500}
+  .days{font-size:11px;color:var(--muted);margin-left:4px}
+  .dot{display:inline-block;width:6px;height:6px;border-radius:50%;margin-right:4px;vertical-align:middle}
+  .dot.fresh{background:var(--fresh)} .dot.normal{background:var(--normal)} .dot.stale{background:var(--stale)}
+  .dash{color:#c4c4bb}
+  .badge-best{font-size:11px;color:#8a6d1a;background:#fbf3dd;border-radius:5px;padding:1px 6px;margin-left:4px}
+  .ops{white-space:nowrap}
+  .empty{text-align:center;color:var(--muted);padding:40px}
+  dialog{border:none;border-radius:14px;padding:0;width:min(440px,92vw);
+    box-shadow:0 12px 40px rgba(0,0,0,.16)}
+  dialog::backdrop{background:rgba(0,0,0,.28)}
+  .dlg{padding:20px 22px}
+  .dlg h3{margin:0 0 14px;font-size:16px}
+  .field{margin-bottom:12px}
+  .field label{display:block;font-size:12px;color:var(--muted);margin-bottom:4px}
+  .field input,.field select{width:100%;padding:8px 10px;border:1px solid var(--border);
+    border-radius:8px;font:inherit;background:#fff}
+  .row2{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+  .actions{display:flex;justify-content:flex-end;gap:10px;margin-top:16px}
+  .hint{font-size:12px;color:var(--muted);margin-top:10px}
+  @media(max-width:760px){
+    .cards{grid-template-columns:repeat(2,1fr)}
+    table{display:block;overflow-x:auto;white-space:nowrap}
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>{{ app_name }}</h1>
+      <div class="sub">每天自动采集 · 回收价一目了然 · 金额单位：元</div>
+    </div>
+    <div class="toolbar" style="margin:0">
+      <button class="primary" onclick="openAdd()">＋ 添加资产</button>
+      <button onclick="doCrawl()">立即采集</button>
+    </div>
+  </header>
+
+  <div class="cards">
+    <div class="card">
+      <div class="label">总投入</div>
+      <div class="val">{{ '%.2f'|format(board.summary.total_cost/100) }}</div>
+    </div>
+    <div class="card">
+      <div class="label">最高回收总值</div>
+      <div class="val">{{ '%.2f'|format(board.summary.total_best/100) }}</div>
+    </div>
+    <div class="card">
+      <div class="label">总盈亏</div>
+      {% set tp = board.summary.total_profit %}
+      <div class="val {{ 'up' if tp>0 else ('down' if tp<0 else 'flat') }}">
+        {{ '+' if tp>0 else '' }}{{ '%.2f'|format(tp/100) }}
+      </div>
+    </div>
+    <div class="card">
+      <div class="label">待刷新（&gt;14天）</div>
+      <div class="val">{{ board.summary.stale_count }}</div>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th>资产</th>
+        <th>成本</th>
+        {% for m in board.merchants %}<th>{{ m }}</th>{% endfor %}
+        <th>最高回收</th>
+        <th>盈亏</th>
+        <th>收益率</th>
+        <th>操作</th>
+      </tr>
+    </thead>
+    <tbody>
+    {% if board.rows %}
+      {% for r in board.rows %}
+      <tr>
+        <td>
+          <span class="name">{{ r.name }}</span>
+          {% if r.platform %}<span class="plat">{{ r.platform }}</span>{% endif %}
+        </td>
+        <td>{{ '%.2f'|format(r.cost_price/100) }}</td>
+        {% for m in board.merchants %}
+          {% set q = r.quotes.get(m) %}
+          <td>
+          {% if q %}
+            <span class="dot {{ q.freshness }}"></span><span class="q">{{ '%.2f'|format(q.price/100) }}</span>
+            <span class="days">{{ q.days }}天</span>
+            {% if r.best_merchant == m %}<span class="badge-best">最高</span>{% endif %}
+          {% else %}<span class="dash">—</span>{% endif %}
+          </td>
+        {% endfor %}
+        <td>
+          {% if r.best_price is not none %}
+            <strong>{{ '%.2f'|format(r.best_price/100) }}</strong>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td>
+          {% if r.profit is not none %}
+            <span class="{{ 'up' if r.profit>0 else ('down' if r.profit<0 else 'flat') }}">
+              {{ '+' if r.profit>0 else '' }}{{ '%.2f'|format(r.profit/100) }}
+            </span>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td>
+          {% if r.profit_rate is not none %}
+            <span class="{{ 'up' if r.profit_rate>0 else ('down' if r.profit_rate<0 else 'flat') }}">
+              {{ '+' if r.profit_rate>0 else '' }}{{ r.profit_rate }}%
+            </span>
+          {% else %}<span class="dash">—</span>{% endif %}
+        </td>
+        <td class="ops">
+          <button class="mini" onclick="openQuote({{ r.id }}, '{{ r.name }}')">录价</button>
+          <button class="mini" onclick="confirmUnchanged({{ r.id }})">没变</button>
+          <button class="mini" onclick="delGame({{ r.id }}, '{{ r.name }}')">删除</button>
+        </td>
+      </tr>
+      {% endfor %}
+    {% else %}
+      <tr><td colspan="{{ 7 + board.merchants|length }}" class="empty">
+        还没有资产，点右上角「添加资产」开始吧
+      </td></tr>
+    {% endif %}
+    </tbody>
+  </table>
+
+  <div class="hint">
+    时效：<span class="dot fresh"></span>≤3天新鲜　
+    <span class="dot normal"></span>4-14天正常　
+    <span class="dot stale"></span>&gt;14天可能过时。
+    点「没变」即可刷新时间，不用重新填价格。
+  </div>
+</div>
+
+<!-- 添加资产 -->
+<dialog id="dlgAdd">
+  <div class="dlg">
+    <h3>添加资产</h3>
+    <div class="field"><label>名称</label><input id="a_name" placeholder="如：塞尔达传说 王国之泪" /></div>
+    <div class="row2">
+      <div class="field"><label>平台</label>
+        <select id="a_platform">
+          <option value="">未指定</option>
+          <option>NS</option><option>NS2</option><option>PS5</option><option>PS4</option>
+          <option>其他</option>
+        </select>
+      </div>
+      <div class="field"><label>类别</label>
+        <select id="a_category">
+          <option value="cartridge">卡带</option>
+          <option value="console">主机</option>
+          <option value="device">数码设备</option>
+        </select>
+      </div>
+    </div>
+    <div class="row2">
+      <div class="field"><label>成本（元）</label><input id="a_cost" type="number" step="0.01" value="0" /></div>
+      <div class="field"><label>购买日期（可选）</label><input id="a_date" type="date" /></div>
+    </div>
+    <div class="actions">
+      <button onclick="dlgAdd.close()">取消</button>
+      <button class="primary" onclick="submitAdd()">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<!-- 录入报价 -->
+<dialog id="dlgQuote">
+  <div class="dlg">
+    <h3>录入回收价 · <span id="q_title"></span></h3>
+    <div class="field"><label>回收商</label>
+      <select id="q_merchant">
+        {% for m in merchants %}<option>{{ m }}</option>{% endfor %}
+      </select>
+    </div>
+    <div class="field"><label>回收价（元）</label><input id="q_price" type="number" step="0.01" /></div>
+    <div class="actions">
+      <button onclick="dlgQuote.close()">取消</button>
+      <button class="primary" onclick="submitQuote()">保存</button>
+    </div>
+  </div>
+</dialog>
+
+<script>
+const dlgAdd = document.getElementById('dlgAdd');
+const dlgQuote = document.getElementById('dlgQuote');
+let quoteGameId = null;
+
+function openAdd(){ dlgAdd.showModal(); }
+
+async function submitAdd(){
+  const name = document.getElementById('a_name').value.trim();
+  if(!name){ alert('请填写名称'); return; }
+  const body = {
+    name,
+    platform: document.getElementById('a_platform').value,
+    category: document.getElementById('a_category').value,
+    cost_price: Math.round(parseFloat(document.getElementById('a_cost').value||'0')*100),
+    purchase_date: document.getElementById('a_date').value || null,
+    watch: 1,
+  };
+  const r = await fetch('/api/games',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){ location.reload(); } else { alert('保存失败'); }
+}
+
+function openQuote(id, name){
+  quoteGameId = id;
+  document.getElementById('q_title').textContent = name;
+  document.getElementById('q_price').value = '';
+  dlgQuote.showModal();
+}
+
+async function submitQuote(){
+  const price = parseFloat(document.getElementById('q_price').value||'0');
+  if(!(price>0)){ alert('请输入有效价格'); return; }
+  const body = {
+    merchant: document.getElementById('q_merchant').value,
+    price: Math.round(price*100),
+  };
+  const r = await fetch(`/api/games/${quoteGameId}/quotes`,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  if(r.ok){ location.reload(); } else { alert('保存失败'); }
+}
+
+async function confirmUnchanged(id){
+  const r = await fetch(`/api/games/${id}/confirm`,{method:'POST'});
+  if(r.ok){ location.reload(); } else { alert('操作失败'); }
+}
+
+async function delGame(id, name){
+  if(!confirm(`确定删除「${name}」及其所有报价？`)) return;
+  const r = await fetch(`/api/games/${id}`,{method:'DELETE'});
+  if(r.ok){ location.reload(); } else { alert('删除失败'); }
+}
+
+async function doCrawl(){
+  const btn = event.target; btn.disabled = true; btn.textContent = '采集中…';
+  try{
+    const r = await fetch('/api/crawl',{method:'POST'});
+    const d = await r.json();
+    let msg = `采集完成：${d.games} 个资产，新增 ${d.collected} 条报价`;
+    if(d.blocked) msg += `，\n${d.blocked} 个被验证码/登录墙拦截（请手动录入）`;
+    if(d.errors && d.errors.length) msg += `\n\n详细信息：\n` + d.errors.join('\n');
+    if(!d.collected && !d.blocked) msg += `\n\n提示：当前未配置任何公开页面采集站点，请在 collectors/public_page.py 的 SITE_REGISTRY 中配置。`;
+    alert(msg);
+    location.reload();
+  }catch(e){ alert('采集失败：'+e); }
+  finally{ btn.disabled=false; btn.textContent='立即采集'; }
+}
+</script>
+</body>
+</html>

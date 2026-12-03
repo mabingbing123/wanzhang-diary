@@ -1,0 +1,45 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.eggs/
+build/
+dist/
+.pytest_cache/
+.ruff_cache/
+
+# 虚拟环境
+.venv/
+venv/
+env/
+
+# 本地数据（个人账本数据，绝不入库）
+data/
+*.db
+*.db-journal
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# 采集产物 / 日志
+screenshots/
+logs/
+*.log
+
+# 图片默认忽略，但保留文档用图
+*.png
+*.jpg
+!docs/*.png
+!docs/*.jpg
+
+# 本地配置（含个人路径/密钥）
+.env
+.env.local
+.env.*.local
+
+# 编辑器 / 系统
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini
