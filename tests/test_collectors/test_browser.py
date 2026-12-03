@@ -95,6 +95,33 @@ def test_cookie_marks_login_ignores_empty_value() -> None:
     assert cookie_marks_login(cookies, pdd) is False
 
 
+def test_cookie_marks_login_accepts_goofish_unb() -> None:
+    """闲鱼登录后写的是 ``unb``（用户 ID），不是淘宝那套 ``cookie2``。
+
+    曾经的 bug：只认 cookie2/_tb_token_，用户明明登了闲鱼却被判未登录，
+    整站跳过——看板上闲鱼那一列永远是「—」。
+    """
+    goofish = next(s for s in SITES if s.platform == "闲鱼")
+    cookies = [
+        {"domain": ".goofish.com", "name": "unb", "value": "2200000000000"},
+        {"domain": ".goofish.com", "name": "tracknick", "value": "abc"},
+    ]
+    assert cookie_marks_login(cookies, goofish) is True
+
+
+def test_limit_markers_are_separate_from_refuse() -> None:
+    """「访问频繁」是被限流，等几分钟还能查；「系统繁忙」才是真拒绝。
+
+    两者混在一起会让用户以为这家彻底没救，直接放弃自动查价。
+    """
+    jd = next(s for s in SITES if s.platform == "京东")
+    pdd = next(s for s in SITES if s.platform == "拼多多")
+    jd_notice = "抱歉由于访问频繁导致无法搜索，请稍后再试！"
+    assert any(m in jd_notice for m in jd.limit_markers)
+    assert not any(m in jd_notice for m in jd.refuse_markers)
+    assert any(m in "系统繁忙，请稍后再试" for m in pdd.refuse_markers)
+
+
 class _FakeContext:
     """只提供 collect 用到的那一个方法。"""
 

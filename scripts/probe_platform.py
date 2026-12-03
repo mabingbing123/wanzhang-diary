@@ -117,9 +117,16 @@ async def main() -> int:
                     print("    跳过了——先在「采集登录」窗口里把它登好")
                     continue
                 texts = await collector._card_texts(context, site, args.keyword)  # noqa: SLF001
+                blocked_why = ""
                 if site.platform in collector.refused:
-                    print("    站点拒绝自动化（返回验证 / 繁忙页）——这家登录也没用，只能手动录")
-                    # 被拒时更要知道是不是「接口自己就没数据」
+                    blocked_why = "站点拒绝自动化（返回风控页）——登录也没用，只能手动录"
+                elif site.platform in collector.rate_limited:
+                    blocked_why = "只是被限流（访问频繁），过几分钟再跑一次就好"
+                elif site.platform in collector.needs_login:
+                    blocked_why = "页面显示未登录——这个站的 cookie 在，但会话已失效，需要重扫"
+                if blocked_why:
+                    print(f"    {blocked_why}")
+                    # 被挡时更要知道是不是「接口自己就没数据」
                     if args.net:
                         count, hits = await _net_probe(context, site, args.keyword)
                         print(

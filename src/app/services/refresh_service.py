@@ -38,6 +38,7 @@ _LAST_CHECK_AT: datetime | None = None
 # 上一轮有哪些平台没登录：冷却期里也要能把这句话带出来，不然用户永远看不到提示
 _LAST_NEEDS: list[str] = []
 _LAST_REFUSED: list[str] = []
+_LAST_LIMITED: list[str] = []
 
 
 def last_check_text() -> str:
@@ -55,6 +56,8 @@ def _describe(report: RefreshReport) -> str:
         hints: list[str] = []
         if _LAST_NEEDS:
             hints.append(f"{_LAST_NEEDS[0]} 等还没登录，点「登录采集」补一次")
+        if _LAST_LIMITED:
+            hints.append(f"{_LAST_LIMITED[0]} 刚才被限流了，过几分钟再查")
         if _LAST_REFUSED:
             hints.append(f"{_LAST_REFUSED[0]} 拒绝自动化，只能手动录一次")
         tail = ("；" + "；".join(hints)) if hints else ""
@@ -66,8 +69,13 @@ def _describe(report: RefreshReport) -> str:
             "没有可用的查价源：装好 playwright 或把 GPT_BROWSER_COLLECT 打开，"
             "否则价格只能沿用上次录入的那份"
         )
-    if report.refused or report.needs_login:
+    if report.rate_limited or report.refused or report.needs_login:
         parts: list[str] = []
+        if report.rate_limited:
+            parts.append(
+                f"{' / '.join(report.rate_limited)} 搜索被限流（访问频繁），"
+                "过几分钟再查一次就行——这不是没登录"
+            )
         if report.refused:
             parts.append(
                 f"{' / '.join(report.refused)} 拒绝自动化访问（登录也没用），只能手动录一次"
@@ -109,7 +117,7 @@ class RefreshService:
         Returns:
             ``RefreshReport``：跑没跑、为什么没跑、取到多少条。
         """
-        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING, _LAST_NEEDS, _LAST_REFUSED
+        global _LAST_RUN, _LAST_CHECK_AT, _RUNNING, _LAST_NEEDS, _LAST_REFUSED, _LAST_LIMITED
 
         if not settings.refresh_on_open and not force:
             disabled = RefreshReport(ran=False, skipped="disabled")
@@ -150,6 +158,7 @@ class RefreshService:
             _LAST_CHECK_AT = datetime.now()
             _LAST_NEEDS = list(result.needs_login)
             _LAST_REFUSED = list(result.refused)
+            _LAST_LIMITED = list(result.rate_limited)
 
             report = RefreshReport(
                 ran=True,
@@ -160,16 +169,18 @@ class RefreshService:
                 errors=result.errors,
                 needs_login=result.needs_login,
                 refused=result.refused,
+                rate_limited=result.rate_limited,
                 seconds=round(elapsed, 2),
                 checked_at=_LAST_CHECK_AT.strftime("%H:%M:%S"),
             )
             report.message = _describe(report)
             logger.info(
-                "行情刷新 collected=%d blocked=%d 待登录=%d 拒绝=%d 耗时=%.2fs",
+                "行情刷新 collected=%d blocked=%d 待登录=%d 拒绝=%d 限流=%d 耗时=%.2fs",
                 report.collected,
                 report.blocked,
                 len(report.needs_login),
                 len(report.refused),
+                len(report.rate_limited),
                 elapsed,
             )
             return report

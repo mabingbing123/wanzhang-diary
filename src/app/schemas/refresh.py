@@ -33,6 +33,9 @@ class RefreshReport(BaseModel):
     refused: list[str] = Field(
         default_factory=list, description="站点主动拒绝自动化的平台，登录也没用，只能手动录价"
     )
+    rate_limited: list[str] = Field(
+        default_factory=list, description="被限流的平台（访问频繁），过几分钟再查即可"
+    )
     seconds: float = Field(default=0.0, description="本轮耗时（秒）")
     wait_seconds: int = Field(default=0, description="冷却中还差几秒可以再查")
     checked_at: str = Field(default="", description="本轮检查时间 HH:MM:SS")

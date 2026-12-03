@@ -82,10 +82,16 @@ class SiteSpec:
     # 只能换手动录价，所以要单独报出来，别让用户以为再登一次就能好。
     refuse_markers: tuple[str, ...] = (
         "系统繁忙",
-        "请稍后再试",
+        "拒绝访问",
+    )
+    # 只是被限流（同一 IP / 同一账号短时间搜太多次）。等几分钟就好，
+    # 和「拒绝自动化」不是一回事，别让用户以为这家彻底没救。
+    limit_markers: tuple[str, ...] = (
+        "访问频繁",
         "访问过于频繁",
         "操作太频繁",
-        "拒绝访问",
+        "无法搜索",
+        "请稍后再试",
     )
     max_items: int = 6
 
@@ -151,7 +157,10 @@ SITES: tuple[SiteSpec, ...] = (
             '[class*="price"]',
             '[class*="Price"]',
         ),
-        login_cookies=((".goofish.com", "cookie2"), (".goofish.com", "_tb_token_")),
+        login_cookies=(
+            (".goofish.com", "unb"),
+            (".goofish.com", "cookie2"),
+        ),
     ),
 )
 
@@ -325,6 +334,8 @@ class BrowserCollector(BaseCollector):
         self.needs_login: set[str] = set()
         # 站点主动拒绝自动化（风控页），只能手动录
         self.refused: set[str] = set()
+        # 只是被限流（访问频繁），等几分钟还能查
+        self.rate_limited: set[str] = set()
         self.logged: set[str] = set()
         self._pw = None
         self._context = None
@@ -401,8 +412,8 @@ class BrowserCollector(BaseCollector):
         results: list[CollectedQuote] = []
 
         for site in self.sites:
-            # 已经被风控挡过的站在这一轮里不再试，省下每件资产一次的等待
-            if site.platform in self.refused:
+            # 已经被风控挡过 / 已被限流的站，这一轮里不再试，省下每件资产一次的等待
+            if site.platform in self.refused or site.platform in self.rate_limited:
                 continue
             if not cookie_marks_login(cookies, site):
                 self.needs_login.add(site.platform)
@@ -447,6 +458,10 @@ class BrowserCollector(BaseCollector):
             if any(marker in body for marker in site.refuse_markers):
                 # 站点主动拒绝（风控页）：登录也救不了，只能手动录
                 self.refused.add(site.platform)
+                return []
+            if any(marker in body for marker in site.limit_markers):
+                # 只是搜太勤被限流：等几分钟再来，别当成「没救」
+                self.rate_limited.add(site.platform)
                 return []
             if any(marker in body for marker in site.block_markers):
                 self.needs_login.add(site.platform)

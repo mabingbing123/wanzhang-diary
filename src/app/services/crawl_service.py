@@ -96,6 +96,7 @@ class CrawlService:
 
         raw_needs = getattr(self._collector, "needs_login", set()) or set()
         raw_refused = getattr(self._collector, "refused", set()) or set()
+        raw_limited = getattr(self._collector, "rate_limited", set()) or set()
         # 按站点配置顺序回报（淘宝/京东/拼多多/闲鱼），别按字典序乱排
         site_order = [
             getattr(s, "platform", s) for s in getattr(self._collector, "sites", ()) or ()
@@ -105,15 +106,17 @@ class CrawlService:
             ordered = [p for p in site_order if p in names]
             return ordered + sorted(set(names) - set(ordered))
 
-        needs_login = _ordered(raw_needs - raw_refused)
+        needs_login = _ordered(raw_needs - raw_refused - raw_limited)
         refused = _ordered(raw_refused)
+        rate_limited = _ordered(raw_limited - raw_refused)
         logger.info(
-            "采集完成: games=%d collected=%d blocked=%d 待登录=%s 拒绝自动化=%s",
+            "采集完成: games=%d collected=%d blocked=%d 待登录=%s 拒绝=%s 限流=%s",
             len(batch),
             collected,
             blocked,
             needs_login,
             refused,
+            rate_limited,
         )
         return CrawlResult(
             games=len(batch),
@@ -122,4 +125,5 @@ class CrawlService:
             errors=errors[:20],
             needs_login=needs_login,
             refused=refused,
+            rate_limited=rate_limited,
         )

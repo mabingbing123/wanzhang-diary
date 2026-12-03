@@ -18,3 +18,6 @@ class CrawlResult(BaseModel):
     refused: list[str] = Field(
         default_factory=list, description="站点主动拒绝自动化的平台（只能手动录价）"
     )
+    rate_limited: list[str] = Field(
+        default_factory=list, description="被限流的平台（访问频繁，等几分钟再查就行）"
+    )
